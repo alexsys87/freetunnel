@@ -198,6 +198,7 @@ AppSettings loadAppSettings() {
     }
     out.geo_auto_update = s.value("routing/geo_auto_update", true).toBool();
     loadBypassProfiles(s, out); // and, inside it, the per-profile application lists
+    out.vpn_only_apps = s.value("routing/vpn_only_apps").toStringList();
     loadHotkeys(s, out);
     out.last_config_path = s.value("vpn/last_config_path", "").toString();
     out.subscriptions_enabled = s.value("experimental/subscriptions", false).toBool();
@@ -242,6 +243,10 @@ void saveAppSettings(const AppSettings &cfg) {
     // pre-1.2.0 key still authoritative rather than an empty list looking final.
     s.setValue("bypass/profile_apps_seeded", true);
     s.remove("routing/app_rules"); // the one global list, now split across profiles
+    if (cfg.vpn_only_apps.isEmpty())
+        s.remove("routing/vpn_only_apps");
+    else
+        s.setValue("routing/vpn_only_apps", cfg.vpn_only_apps);
     QVariantMap cp;
     for (auto it = cfg.config_profiles.constBegin(); it != cfg.config_profiles.constEnd(); ++it)
         cp.insert(it.key(), it.value());

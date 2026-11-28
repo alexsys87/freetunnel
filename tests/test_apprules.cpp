@@ -43,6 +43,7 @@ private slots:
     void aBareNameMatchesTheProgramWhereverItLives();
     void aPathRuleMatchesOnlyThatPath();
     void anUnresolvedProcessMatchesNothing();
+    void aVpnOnlyProgramIsNeverSentAroundTheTunnel();
     void rejectsWhatCannotBeAnExecutable();
     void rejectsWhatCannotBeAnExecutable_data();
     void spellingsOfOnePathAreOneRule();
@@ -162,6 +163,29 @@ void TestAppRules::modeDecidesWhichWayAMatchGoes()
     // still get their say.
     QCOMPARE(freetunnel::appActionFor(other, rules, false), AppAction::Default);
     QCOMPARE(freetunnel::appActionFor(other, rules, true), AppAction::Default);
+}
+
+// A program that goes only through the VPN enters the tunnel whatever the mode
+// and the rules, a "Bypass VPN" rule that names it included. Others keep the
+// rules' answer.
+void TestAppRules::aVpnOnlyProgramIsNeverSentAroundTheTunnel()
+{
+    const QStringList vpnOnly{QStringLiteral("firefox")};
+    const AppIdentity firefox = appAt(absPath(QStringLiteral("usr/bin/firefox")));
+    const AppIdentity curl = appAt(absPath(QStringLiteral("usr/bin/curl")));
+    const QStringList both{QStringLiteral("firefox"), QStringLiteral("curl")};
+
+    QCOMPARE(freetunnel::appActionFor(firefox, both, false, vpnOnly), AppAction::ForceTunnel);
+    QCOMPARE(freetunnel::appActionFor(firefox, {}, false, vpnOnly), AppAction::ForceTunnel);
+    QCOMPARE(freetunnel::appActionFor(firefox, {}, true, vpnOnly), AppAction::ForceTunnel);
+    QCOMPARE(freetunnel::appActionFor(firefox, both, true, vpnOnly), AppAction::ForceTunnel);
+    QCOMPARE(freetunnel::appActionFor(curl, both, false, vpnOnly), AppAction::ForceBypass);
+    QCOMPARE(freetunnel::appActionFor(curl, both, true, vpnOnly), AppAction::ForceTunnel);
+    QCOMPARE(freetunnel::appActionFor(curl, {}, true, vpnOnly), AppAction::Default);
+    // An empty list changes nothing.
+    QCOMPARE(freetunnel::appActionFor(firefox, both, false, {}), AppAction::ForceBypass);
+    // Nor does a program the walk could not name.
+    QCOMPARE(freetunnel::appActionFor(AppIdentity{}, {}, true, vpnOnly), AppAction::Default);
 }
 
 // With the feature switched off — no rules — every connection must take exactly

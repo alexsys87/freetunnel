@@ -29,6 +29,9 @@ class MockBackend : public QObject {
     Q_PROPERTY(QString sessionTime READ sessionTime NOTIFY tick)
     Q_PROPERTY(QString downSpeed READ downSpeed NOTIFY tick)
     Q_PROPERTY(QString upSpeed READ upSpeed NOTIFY tick)
+    Q_PROPERTY(QList<qreal> downHistory READ downHistory NOTIFY tick)
+    Q_PROPERTY(QList<qreal> upHistory READ upHistory NOTIFY tick)
+    Q_PROPERTY(qreal speedScale READ speedScale NOTIFY tick)
     Q_PROPERTY(QString activeConfig READ activeConfig NOTIFY configChanged)
     Q_PROPERTY(QStringList configs READ configs NOTIFY configsChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY configChanged)
@@ -62,6 +65,8 @@ class MockBackend : public QObject {
     Q_PROPERTY(QStringList excludedRoutes READ excludedRoutes NOTIFY splitChanged)
     Q_PROPERTY(QStringList appRules READ appRules NOTIFY splitChanged)
     Q_PROPERTY(QStringList appRuleLabels READ appRuleLabels NOTIFY splitChanged)
+    Q_PROPERTY(QStringList vpnOnlyApps READ vpnOnlyApps NOTIFY splitChanged)
+    Q_PROPERTY(QStringList vpnOnlyAppLabels READ vpnOnlyAppLabels NOTIFY splitChanged)
     // Main's scan runs on a worker; true here unless a test is waiting on it.
     Q_PROPERTY(bool installedAppsReady MEMBER installedAppsReady NOTIFY splitChanged)
     Q_PROPERTY(bool updateErrorOpensPage MEMBER updateErrorOpensPage NOTIFY updateChanged)
@@ -100,6 +105,16 @@ public:
     QString sessionTime() const { return m_sessionTime; }
     QString downSpeed() const { return m_downSpeed; }
     QString upSpeed() const { return m_upSpeed; }
+    QList<qreal> downHistory() const { return m_downHistory; }
+    QList<qreal> upHistory() const { return m_upHistory; }
+    qreal speedScale() const { return m_speedScale; }
+    void setSpeedHistory(const QList<qreal> &down, const QList<qreal> &up, qreal scale)
+    {
+        m_downHistory = down;
+        m_upHistory = up;
+        m_speedScale = scale;
+        emit tick();
+    }
     QString activeConfig() const { return m_activeConfig; }
     QStringList configs() const { return m_configs; }
     void setConfigs(const QStringList &names) { m_configs = names; emit configsChanged(); }
@@ -230,6 +245,14 @@ public:
     // what the picker called the program, and a mock that echoed the path would
     // let a page that ignores these labels render identically.
     QStringList appRuleLabels() const { return m_appRuleLabels; }
+    QStringList vpnOnlyApps() const { return m_vpnOnlyApps; }
+    QStringList vpnOnlyAppLabels() const { return m_vpnOnlyAppLabels; }
+    void setVpnOnlyApps(const QStringList &rules, const QStringList &labels)
+    {
+        m_vpnOnlyApps = rules;
+        m_vpnOnlyAppLabels = labels;
+        emit splitChanged();
+    }
     QStringList profiles() const { return m_profiles; }
     void setProfiles(const QStringList &p) { m_profiles = p; emit splitChanged(); }
     QString activeProfile() const { return m_activeProfile; }
@@ -340,6 +363,23 @@ public:
     Q_INVOKABLE void clearExcludedRoutes() {}
     Q_INVOKABLE bool addAppRule(const QString &) { return false; }
     Q_INVOKABLE bool addApplicationFromPath(const QString &) { return false; }
+    // What the page and the picker asked for, so a test can tell which list a
+    // pick went to.
+    Q_INVOKABLE bool addVpnOnlyApp(const QString &rule)
+    {
+        m_vpnOnlyAdded << rule;
+        return true;
+    }
+    Q_INVOKABLE bool addVpnOnlyAppFromPath(const QString &path)
+    {
+        m_vpnOnlyAdded << path;
+        return true;
+    }
+    Q_INVOKABLE void removeVpnOnlyApp(int index) { m_vpnOnlyRemoved << index; }
+    Q_INVOKABLE void clearVpnOnlyApps() { ++m_vpnOnlyCleared; }
+    QStringList m_vpnOnlyAdded;
+    QList<int> m_vpnOnlyRemoved;
+    int m_vpnOnlyCleared = 0;
     // Two rows so the picker renders with content, one of them a long path,
     // which is what the left elide in the delegate is for.
     Q_INVOKABLE QVariantList installedApplications() {
@@ -443,6 +483,9 @@ private:
     QString m_sessionTime = QStringLiteral("00:00:01");
     QString m_downSpeed = QStringLiteral("1.2");
     QString m_upSpeed = QStringLiteral("0.4");
+    QList<qreal> m_downHistory;
+    QList<qreal> m_upHistory;
+    qreal m_speedScale = 64000;
     QString m_activeConfig = QStringLiteral("Test Config");
     QStringList m_configs = {QStringLiteral("Test Config"), QStringLiteral("Backup")};
     int m_activeIndex = 0;
@@ -475,6 +518,8 @@ private:
                               QStringLiteral("/usr/lib/some/very/long/path/to/a/program")};
     QStringList m_appRuleLabels = {QStringLiteral("Firefox Web Browser"),
                                    QStringLiteral("Some App")};
+    QStringList m_vpnOnlyApps;
+    QStringList m_vpnOnlyAppLabels;
     QStringList m_profiles = {QStringLiteral("Default")};
     QString m_activeProfile = QStringLiteral("Default");
     QMap<QString, QStringList> m_profileApps;

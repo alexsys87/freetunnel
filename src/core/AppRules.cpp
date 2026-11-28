@@ -363,4 +363,12 @@ AppAction appActionFor(const AppIdentity &app, const QStringList &rules, bool se
     return selectiveMode ? AppAction::ForceTunnel : AppAction::ForceBypass;
 }
 
+AppAction appActionFor(const AppIdentity &app, const QStringList &rules, bool selectiveMode,
+                       const QStringList &vpnOnly)
+{
+    if (!vpnOnly.isEmpty() && appMatchesRules(app, vpnOnly))
+        return AppAction::ForceTunnel;
+    return appActionFor(app, rules, selectiveMode);
+}
+
 } // namespace freetunnel

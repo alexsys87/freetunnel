@@ -339,6 +339,63 @@ void Backend::clearAppRules() {
     applyProfileEdit();
 }
 
+// ---------- applications that go only through the VPN ----------
+
+QStringList Backend::vpnOnlyAppLabels() {
+    startInstalledAppsScan();
+    QStringList labels;
+    labels.reserve(m_settings.vpn_only_apps.size());
+    for (const QString &rule : std::as_const(m_settings.vpn_only_apps)) {
+        const QString label = m_installedAppNames.value(labelKey(rule));
+        labels << (label.isEmpty() ? labelFromPath(rule) : label);
+    }
+    return labels;
+}
+
+bool Backend::addVpnOnlyApp(const QString &rule) {
+    // One rule per entry, as addAppRule() takes it, and stored the same way.
+    const QString norm = freetunnel::normalizedAppRule(rule);
+    if (norm.isEmpty()) {
+        emit errorOccurred(tr("Enter a program name (firefox) or the full path to one"));
+        return false;
+    }
+    if (m_settings.vpn_only_apps.contains(norm, freetunnel::appPathCaseSensitivity()))
+        return false; // already listed
+    m_settings.vpn_only_apps << norm;
+    applyVpnOnlyEdit();
+    return true;
+}
+
+bool Backend::addVpnOnlyAppFromPath(const QString &pathOrUrl) {
+    const QString target = freetunnel::resolveApplicationTarget(pathOrUrl);
+    if (target.isEmpty()) {
+        emit errorOccurred(tr("That is not a program. Drop an application here, "
+                              "or pick one with Choose…"));
+        return false;
+    }
+    return addVpnOnlyApp(target);
+}
+
+void Backend::removeVpnOnlyApp(int index) {
+    if (index < 0 || index >= m_settings.vpn_only_apps.size()) return;
+    m_settings.vpn_only_apps.removeAt(index);
+    applyVpnOnlyEdit();
+}
+
+void Backend::clearVpnOnlyApps() {
+    if (m_settings.vpn_only_apps.isEmpty()) return;
+    m_settings.vpn_only_apps.clear();
+    applyVpnOnlyEdit();
+}
+
+// The list is every config's and every profile's, and a running session takes it
+// from the program's next connection: no reconnect, as for a program rule.
+void Backend::applyVpnOnlyEdit() {
+    persistSettings();
+    applySplitRules(/*warnOfLeak=*/false);
+    emit splitChanged();
+}
+
 void Backend::restoreDefaultExcludedRoutes() {
     const QStringList defaults = defaultExcludedRoutes();
     if (m_settings.excluded_routes == defaults)
@@ -554,6 +611,17 @@ void Backend::applySplitRules(bool warnOfLeak) {
     // Russian site through the tunnel under "Only blocked sites through VPN".
     // Until the mode's lists are in, nothing is routed by a list: the full
     // tunnel, with the user's own exceptions to it.
+    // The programs that go only through the VPN: whatever the switch, the mode and
+    // the profile, which is why they are not gated on `on`. Before the rules, so a
+    // session never takes a rule that would send them around the tunnel without
+    // already knowing them.
+    {
+        std::vector<std::string> vpnOnly;
+        vpnOnly.reserve(static_cast<size_t>(m_settings.vpn_only_apps.size()));
+        std::transform(m_settings.vpn_only_apps.cbegin(), m_settings.vpn_only_apps.cend(),
+                       std::back_inserter(vpnOnly), [](const QString &r) { return r.toStdString(); });
+        m_client.setVpnOnlyApps(vpnOnly);
+    }
     const freetunnel::GeoRoutingMode geoMode = effectiveGeoMode();
     if (geoMode != freetunnel::GeoRoutingMode::Off) {
         const bool ready = geoModeInUse() == geoMode;

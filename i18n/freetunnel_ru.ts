@@ -1311,6 +1311,22 @@
         <source>Your rules below take sites off the lists.</source>
         <translation>Ваши правила ниже исключают сайты из списков.</translation>
     </message>
+    <message>
+        <source>Applications — VPN only</source>
+        <translation>Приложения — только через VPN</translation>
+    </message>
+    <message>
+        <source>Remove every application that goes only through the VPN?</source>
+        <translation>Убрать все приложения, работающие только через VPN?</translation>
+    </message>
+    <message>
+        <source>Drop an application here, or pick one with Choose…</source>
+        <translation>Перетащите приложение или выберите</translation>
+    </message>
+    <message>
+        <source>While the VPN is on, everything these open goes through it, whatever the mode, the routing, the rules and the profile. While the VPN is off, this computer does not stop them.</source>
+        <translation>Пока VPN включён, всё, что они открывают, идёт через него, при любом режиме, маршрутизации, правилах и профиле. Когда VPN выключен, на компьютере они не блокируются.</translation>
+    </message>
 </context>
 <context>
     <name>SubscriptionFetcher</name>

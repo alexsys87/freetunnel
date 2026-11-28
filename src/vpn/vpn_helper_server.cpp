@@ -386,6 +386,8 @@ private:
             return applyRoutes(c);
         if (cmd == "setAppRules")
             return applyAppRules(c);
+        if (cmd == "setVpnOnlyApps")
+            return applyVpnOnlyApps(c);
         if (applyClientSetting(cmd, c))
             return;
         if (cmd == "connect") {
@@ -425,6 +427,11 @@ private:
 
     void applyAppRules(const QJsonObject &c) {
         QMetaObject::invokeMethod(&m_client, "setAppRules", Qt::QueuedConnection,
+                                  Q_ARG(QStringList, stringList(c, QStringLiteral("rules"))));
+    }
+
+    void applyVpnOnlyApps(const QJsonObject &c) {
+        QMetaObject::invokeMethod(&m_client, "setVpnOnlyApps", Qt::QueuedConnection,
                                   Q_ARG(QStringList, stringList(c, QStringLiteral("rules"))));
     }
 

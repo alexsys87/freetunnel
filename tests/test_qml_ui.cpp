@@ -60,6 +60,9 @@ private slots:
     void splitPageNamesApplicationsTheWayThePickerDoes();
     void typingAProgramNameOffersTheProgram();
     void switchingProfileSwitchesTheApplicationList();
+    void theVpnOnlyListOpensThePickerForItself();
+    void thePickerAddsToTheListThatOpenedIt();
+    void theSpeedGraphSitsOverTheTiles();
     void everyFileDialogActuallyOpens();
     void everyFileDialogActuallyOpens_data();
     void settingsPageLoads();
@@ -5085,6 +5088,85 @@ void TestQmlUi::routingRowsChooseTheModeAndPointTheRules()
     QCOMPARE(m_backend.geoMode(), QStringLiteral("off"));
     QTRY_VERIFY(!status->isVisible());
     QVERIFY(!hint->isVisible());
+    delete root;
+}
+
+// Applications — VPN only: the app's own list at the foot of the Split page,
+// with the names the picker gave, and its own Choose…, which opens the picker
+// for this list and not for the profile's.
+void TestQmlUi::theVpnOnlyListOpensThePickerForItself()
+{
+    m_backend.setVpnOnlyApps({QStringLiteral("/usr/bin/telegram-desktop")},
+                             {QStringLiteral("Telegram Desktop")});
+    const auto restore = qScopeGuard([this] {
+        m_backend.setVpnOnlyApps({}, {});
+        m_shell.setOverlay(QString());
+        m_shell.setProperty("appPickerTarget", QStringLiteral("rules"));
+    });
+    QObject *root = loadPage("pages/SplitPage.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    auto *page = showInWindow(root, window, 400, 2400);
+    QVERIFY(page);
+    QVERIFY(textIn(page, QStringLiteral("Applications — VPN only")));
+    QVERIFY(textIn(page, QStringLiteral("Telegram Desktop")));
+    auto *choose = namedIn(page, QStringLiteral("vpnOnlyChoose"));
+    QVERIFY(choose);
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(choose));
+    QCOMPARE(m_shell.property("appPickerTarget").toString(), QStringLiteral("vpnonly"));
+    QCOMPARE(m_shell.overlay(), QStringLiteral("apps"));
+    delete root;
+}
+
+// A pick goes to the list that opened the picker.
+void TestQmlUi::thePickerAddsToTheListThatOpenedIt()
+{
+    m_shell.setProperty("appPickerTarget", QStringLiteral("vpnonly"));
+    m_backend.m_vpnOnlyAdded.clear();
+    const auto restore = qScopeGuard([this] {
+        m_shell.setProperty("appPickerTarget", QStringLiteral("rules"));
+        m_shell.setOverlay(QString());
+        m_backend.m_vpnOnlyAdded.clear();
+    });
+    QObject *root = loadPage("AppPickerOverlay.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    QVERIFY(showInWindow(root, window, 400, 700));
+    evaluateIn(root, QStringLiteral("searchField.text = 'fire'; searchField.accepted()"));
+    QCOMPARE(m_backend.m_vpnOnlyAdded.size(), 1);
+    QVERIFY(m_backend.m_vpnOnlyAdded.first().contains(QLatin1String("firefox")));
+    delete root;
+}
+
+// Home's graph of the last minute's speeds: over the tiles, 8 above them and as
+// wide as both, with the selector still clear of it.
+void TestQmlUi::theSpeedGraphSitsOverTheTiles()
+{
+    const auto restore = qScopeGuard([this] { m_backend.setSpeedHistory({}, {}, 64000); });
+    QObject *root = loadPage("pages/HomePage.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    auto *page = showInWindow(root, window, 400, 400);
+    QVERIFY(page);
+    auto *graph = namedIn(page, QStringLiteral("speedGraph"));
+    auto *tiles = namedIn(page, QStringLiteral("speedTiles"));
+    auto *label = namedIn(page, QStringLiteral("activeConfigLabel"));
+    QVERIFY(graph && tiles && label);
+    const QRectF g = sceneRect(graph);
+    const QRectF t = sceneRect(tiles);
+    QCOMPARE(g.bottom() + 8, t.top());
+    QCOMPARE(g.width(), t.width());
+    QCOMPARE(g.height(), 40.0);
+    QVERIFY2(sceneRect(label).bottom() < g.top(), "the selector is clear of the graph");
+    QList<qreal> down, up;
+    for (int i = 0; i < 60; ++i) {
+        down << i * 1000.0;
+        up << (60 - i) * 500.0;
+    }
+    m_backend.setSpeedHistory(down, up, 64000);
+    auto *canvas = namedIn(page, QStringLiteral("speedGraphCanvas"));
+    QVERIFY(canvas);
+    QCOMPARE(canvas->property("down").toList().size(), 60);
     delete root;
 }
 

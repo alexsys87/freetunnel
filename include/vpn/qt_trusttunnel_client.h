@@ -67,6 +67,9 @@ public:
     // and domains lists: in general mode these apps leave the tunnel, in
     // selective mode they are the only ones that enter it.
     Q_INVOKABLE void setAppRules(const QStringList &rules);
+    // The programs that go only through the VPN (Split tunnelling > Applications
+    // — VPN only), from the next connection on.
+    Q_INVOKABLE void setVpnOnlyApps(const QStringList &rules);
     // The three split-tunnelling settings as one change: the domain and address
     // rules, the mode and the program rules. A running session takes the rules and
     // the mode live (vendor patch 03); each of the setters above also does, but
@@ -238,6 +241,9 @@ private:
     struct AppRuleSnapshot {
         std::mutex mutex;
         QStringList rules;
+        // The programs that go only through the VPN, whatever the profile and
+        // the mode (core/AppRules.h, appActionFor). The app's own list.
+        QStringList vpnOnly;
         bool selective = false;
         // Every connection asks the handler something, so logging all of them
         // buries the log in programs nobody wrote a rule for. Decisions that

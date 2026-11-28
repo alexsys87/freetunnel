@@ -5,7 +5,20 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
-## Unreleased
+## 1.5.0
+
+### Added
+
+- **Speed graph on Home.** Over the two speed tiles, a small graph shows the
+  last minute of the session's speeds: what came in, in the ↓ tile's colour,
+  and what went out, in the ↑ tile's, as FreeTunnel for Android 1.3 has it.
+- **Applications that go only through the VPN.** The Split tunnelling page
+  ends with a new list, *Applications — VPN only*: pick them with *Choose…* or
+  drop them on it. While the VPN is on, everything they open goes through it,
+  whatever the mode, the routing, the rules and the profile. The list is the
+  app's, not a profile's.
+  - Unlike on Android, they are not blocked while the VPN is off: a computer
+    has no per-application VPN to hold them.
 
 ### Security
 

@@ -92,7 +92,7 @@ QJsonObject randomCommand(QRandomGenerator &rng, bool authenticated)
             QStringLiteral("setExclusions"),   QStringLiteral("setRoutes"),
             QStringLiteral("setAppRules"),     QStringLiteral("setMode"),
             QStringLiteral("setSplitRouting"), QStringLiteral("setKillSwitch"),
-            QStringLiteral("setKillSwitchPortsFromConfig"),
+            QStringLiteral("setKillSwitchPortsFromConfig"), QStringLiteral("setVpnOnlyApps"),
             QStringLiteral("setLogLevel"),     QStringLiteral("connect"),
             QStringLiteral("disconnect"),      QStringLiteral("quit")};
     static const QStringList kFields{

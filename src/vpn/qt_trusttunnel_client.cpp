@@ -325,6 +325,13 @@ void QtTrustTunnelClient::setAppRules(const QStringList &rules) {
     m_appRules->rules = clean;
 }
 
+void QtTrustTunnelClient::setVpnOnlyApps(const QStringList &rules) {
+    // Sanitized here, as setAppRules() does: this runs in the elevated helper.
+    const QStringList clean = freetunnel::sanitizedAppRules(rules);
+    std::lock_guard<std::mutex> lk(m_appRules->mutex);
+    m_appRules->vpnOnly = clean;
+}
+
 void QtTrustTunnelClient::setGeoExclusions(const QString &entries) {
     // On this thread, in order with setSplitRouting(): a list and the switch that
     // turns it on must reach the session in the order they were sent.

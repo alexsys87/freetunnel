@@ -9,16 +9,24 @@ Item {
     required property var theme
 
     // How far above the bottom the window's toast sits here. In the middle of the
-    // gap between the config selector and the speed tiles when it fits there; a
+    // gap between the config selector and the speed graph when it fits there; a
     // longer one covers the tiles, whole, and not the selector, the one thing here
     // people click. Across the middle of the tiles, where it used to sit, it cut
     // their labels in half.
     function toastMargin(toastHeight) {
-        var gapBottom = speedRow.anchors.bottomMargin + speedRow.height
+        var tilesTop = speedRow.anchors.bottomMargin + speedRow.height
+        // The gap ends at the graph, the top of what is at the foot. One that does
+        // not fit there but no taller than the graph and its gap covers the graph,
+        // which only draws, and not the tiles' numbers; a longer one the tiles.
+        var gapBottom = tilesTop + 8 + speedGraph.height
         var gapTop = height - (homeCol.parent.y + homeCol.y + homeCol.height)
         var room = gapTop - gapBottom
-        return toastHeight + 8 <= room ? gapBottom + (room - toastHeight) / 2
-                                       : speedRow.anchors.bottomMargin
+        if (toastHeight + 8 <= room)
+            return gapBottom + (room - toastHeight) / 2
+        if (toastHeight <= speedGraph.height + 8 && toastHeight + 8 <= gapTop - tilesTop)
+            return Math.min(tilesTop + (speedGraph.height + 8 - toastHeight) / 2,
+                            gapTop - toastHeight - 4)
+        return speedRow.anchors.bottomMargin
     }
 
     // The picker is placed and sized when it opens; a resize would leave it
@@ -56,11 +64,73 @@ Item {
             }
         }
     }
+    // Over the tiles, 8 above them and as wide as both, the last minute of the
+    // session's speeds, as Android has it: what came in as a line in the ↓
+    // tile's colour over a faint fill, what went out in the ↑ tile's colour, one
+    // point a second, the newest at the right edge and a minute across the
+    // width. The scale is the highest speed shown, at least 64 KB/s. On the
+    // tiles' ground; nothing to click, and the tiles under it say the numbers.
+    Rectangle {
+        id: speedGraph
+        objectName: "speedGraph"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: speedRow.top; anchors.bottomMargin: 8
+        width: speedRow.width; height: 40; radius: 8; color: theme.tile
+        Canvas {
+            id: graphCanvas
+            objectName: "speedGraphCanvas"
+            anchors.fill: parent
+            // Repainted with every reading, and when the colours change with the theme.
+            property var down: backend.downHistory
+            property var up: backend.upHistory
+            property real scale: backend.speedScale
+            property color downColor: theme.success
+            property color upColor: theme.textDim
+            onDownChanged: requestPaint()
+            onUpChanged: requestPaint()
+            onDownColorChanged: requestPaint()
+            onUpColorChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            function trace(ctx, values, x0, step, top, bottom) {
+                ctx.beginPath()
+                for (var i = 0; i < values.length; ++i) {
+                    var y = bottom - (bottom - top) * Math.min(1, Math.max(0, values[i]) / Math.max(1, scale))
+                    if (i === 0) ctx.moveTo(x0, y)
+                    else ctx.lineTo(x0 + i * step, y)
+                }
+            }
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                var n = Math.min(down.length, up.length)
+                if (n < 2) return
+                var pad = 4
+                var left = pad, right = width - pad, top = pad, bottom = height - pad
+                var step = (right - left) / 59
+                var x0 = right - (n - 1) * step
+                ctx.lineWidth = 1.5
+                ctx.lineJoin = "round"; ctx.lineCap = "round"
+                // Under what came in, a fill down to the baseline.
+                trace(ctx, down, x0, step, top, bottom)
+                ctx.lineTo(right, bottom)
+                ctx.lineTo(x0, bottom)
+                ctx.closePath()
+                ctx.fillStyle = Qt.rgba(downColor.r, downColor.g, downColor.b, 0.18)
+                ctx.fill()
+                trace(ctx, down, x0, step, top, bottom)
+                ctx.strokeStyle = downColor
+                ctx.stroke()
+                trace(ctx, up, x0, step, top, bottom)
+                ctx.strokeStyle = upColor
+                ctx.stroke()
+            }
+        }
+    }
     // Logo + status + config sit above the badges; hero height follows content.
     Item {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: speedRow.top; anchors.bottomMargin: 22
+        anchors.bottom: speedGraph.top; anchors.bottomMargin: 22
         ColumnLayout {
             id: homeCol
             anchors.horizontalCenter: parent.horizontalCenter
