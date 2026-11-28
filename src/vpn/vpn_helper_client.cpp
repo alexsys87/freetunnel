@@ -165,6 +165,17 @@ void VpnHelperClient::setAppRules(const std::vector<std::string> &rules) {
     }
 }
 
+void VpnHelperClient::setVpnOnlyApps(const std::vector<std::string> &rules) {
+    m_vpnOnlyApps = rules;
+    if (m_helloAcked) {
+        QJsonObject c; c["cmd"] = "setVpnOnlyApps";
+        QJsonArray arr;
+        for (const auto &r : m_vpnOnlyApps) arr.append(QString::fromStdString(r));
+        c["rules"] = arr;
+        send(c);
+    }
+}
+
 void VpnHelperClient::setSplitRouting(const std::vector<std::string> &exclusions, bool selective,
                                       const std::vector<std::string> &appRules) {
     m_exclusions = exclusions;
@@ -596,6 +607,7 @@ void VpnHelperClient::handleReadyEvent()
     setExtraExclusions(m_exclusions);
     setExcludedRoutes(m_excludedRoutes);
     setAppRules(m_appRules);
+    setVpnOnlyApps(m_vpnOnlyApps);
     // The geo list, and the routing that uses it, after the settings above: a new
     // helper has neither, and the commands above do not carry them.
     if ((m_useGeo && !m_geoEntries.isEmpty()) || m_appsMode >= 0)

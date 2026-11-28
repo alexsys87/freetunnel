@@ -58,6 +58,7 @@ private slots:
     void theLeakWarningPopsUpOnlyOverTheProfileItConcerns();
     void deletingTheActiveConfigTellsTheSplitPage();
     void thePickersListComesFromABackgroundScan();
+    void vpnOnlyAppsAreTheAppsOwnAndPersisted();
 
 private:
     QTemporaryDir m_home;
@@ -778,6 +779,49 @@ void TestBackendSplit::thePickersListComesFromABackgroundScan()
     QTRY_VERIFY_WITH_TIMEOUT(backend.installedAppsReady(), 30000);
     QVERIFY(changed.count() >= 1);
     QCOMPARE(backend.installedApplications().size(), freetunnel::installedApplications().size());
+}
+
+// The applications that go only through the VPN: validated and deduped as a
+// program rule is, kept across a restart, and the same list whichever profile
+// the page shows, since it is the app's and not a profile's.
+void TestBackendSplit::vpnOnlyAppsAreTheAppsOwnAndPersisted()
+{
+    {
+        Backend backend;
+        QVERIFY(backend.vpnOnlyApps().isEmpty());
+        QVERIFY(!backend.addVpnOnlyApp(QStringLiteral("relative/path")));
+        QVERIFY(backend.addVpnOnlyApp(QStringLiteral("  firefox  ")));
+        QVERIFY(!backend.addVpnOnlyApp(QStringLiteral("firefox")));
+        QCOMPARE(backend.vpnOnlyApps(), QStringList{QStringLiteral("firefox")});
+        QCOMPARE(backend.vpnOnlyAppLabels(), QStringList{QStringLiteral("firefox")});
+        QVERIFY(backend.appRules().isEmpty()); // not the profile's list
+
+        backend.addProfile(QStringLiteral("Work"));
+        backend.selectProfile(QStringLiteral("Work"));
+        QCOMPARE(backend.vpnOnlyApps(), QStringList{QStringLiteral("firefox")});
+#ifdef Q_OS_WIN
+        QVERIFY(backend.addVpnOnlyApp(QStringLiteral("C:\\Program Files\\Some App\\app.exe")));
+#else
+        QVERIFY(backend.addVpnOnlyApp(QStringLiteral("/opt/Some App/app")));
+#endif
+        QCOMPARE(backend.vpnOnlyApps().size(), 2);
+#ifdef Q_OS_WIN
+        QCOMPARE(backend.vpnOnlyAppLabels().last(), QStringLiteral("app.exe"));
+#else
+        QCOMPARE(backend.vpnOnlyAppLabels().last(), QStringLiteral("app"));
+#endif
+    }
+    {
+        Backend backend;
+        QCOMPARE(backend.vpnOnlyApps().size(), 2);
+        backend.removeVpnOnlyApp(99);
+        backend.removeVpnOnlyApp(0);
+        QCOMPARE(backend.vpnOnlyApps().size(), 1);
+        backend.clearVpnOnlyApps();
+        QVERIFY(backend.vpnOnlyApps().isEmpty());
+    }
+    Backend backend;
+    QVERIFY(backend.vpnOnlyApps().isEmpty());
 }
 
 QTEST_MAIN(TestBackendSplit)

@@ -167,9 +167,10 @@ QString decisionLine(const ag::VpnConnectRequestSnapshot &req, const freetunnel:
 
 // What the rules decided for one connection, given what the walk saw of it.
 freetunnel::AppAction connectionAction(const freetunnel::AppIdentity &app, const QStringList &rules,
-                                       bool selective, bool lookWasSkipped)
+                                       const QStringList &vpnOnly, bool selective,
+                                       bool lookWasSkipped)
 {
-    freetunnel::AppAction act = freetunnel::appActionFor(app, rules, selective);
+    freetunnel::AppAction act = freetunnel::appActionFor(app, rules, selective, vpnOnly);
     // A connection we could not afford to look at is not a connection we
     // established nothing about — it is one we know nothing about, and the
     // two must not be answered the same way.
@@ -221,32 +222,40 @@ QtTrustTunnelClient::makeConnectRequestHandler(const GuardPtr &guard, quint64 se
         if (decision == nullptr)
             return;
         QStringList rules;
+        QStringList vpnOnly;
         bool selective = false;
         bool verbose = false;
         {
             std::lock_guard<std::mutex> lk(appRules->mutex);
             rules = appRules->rules;
+            vpnOnly = appRules->vpnOnly;
             selective = appRules->selective;
             verbose = appRules->verbose;
         }
         // No rules means the feature is off, and off must cost nothing: no
         // table walk, and the same VPN_CA_DEFAULT the wrapper answered before
-        // any of this existed.
-        if (rules.isEmpty())
+        // any of this existed. The VPN-only programs are rules too: theirs is
+        // the tunnel, whatever the address and domain rules would say.
+        if (rules.isEmpty() && vpnOnly.isEmpty())
             return;
+        QStringList watched = rules;
+        for (const QString &program : std::as_const(vpnOnly)) {
+            if (!watched.contains(program))
+                watched << program;
+        }
 
         // Which programs the walk needs to look at. Pushed on every connection
         // rather than wired to a change notification: comparing the list is
         // cheaper than the notification would be to get right, and a rule the
         // user has just added takes effect on their next connection instead of
         // on their next session.
-        lookup->setWatchList(rules);
+        lookup->setWatchList(watched);
 
         const freetunnel::LocalFlow flow{req.family, req.proto, req.src_port,
                                          QString::fromStdString(req.src_ip)};
         bool lookWasSkipped = false;
         const freetunnel::AppIdentity app = lookup->resolve(flow, &lookWasSkipped);
-        decision->action = coreAction(connectionAction(app, rules, selective, lookWasSkipped));
+        decision->action = coreAction(connectionAction(app, rules, vpnOnly, selective, lookWasSkipped));
         // decision->app_name is deliberately NOT set. It looks like a harmless way
         // to get the program into the core's own log, and it is not: the core
         // passes it to the upstream, which puts it in the CONNECT request sent
@@ -268,7 +277,7 @@ QtTrustTunnelClient::makeConnectRequestHandler(const GuardPtr &guard, quint64 se
 
         if (!*scanWarned) {
             *scanWarned = true;
-            const QString line = scanReportLine(*lookup, rules);
+            const QString line = scanReportLine(*lookup, watched);
             postConnectionInfoIfAlive(this, guard, session, line);
         }
 

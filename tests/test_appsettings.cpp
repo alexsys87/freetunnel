@@ -133,6 +133,7 @@ void TestAppSettings::roundTrip() {
     in.hotkey_connect = QStringLiteral("Ctrl+Alt+C");
     in.hotkey_disconnect = QStringLiteral("Ctrl+Alt+D");
     in.last_config_path = QStringLiteral("/tmp/configs/germany.toml");
+    in.vpn_only_apps = {QStringLiteral("firefox"), QStringLiteral("/opt/Some App/app")};
     saveAppSettings(in);
 
     AppSettings out = loadAppSettings();
@@ -145,6 +146,7 @@ void TestAppSettings::roundTrip() {
     QCOMPARE(out.killswitch_ports_from_config, true);
     QCOMPARE(out.domain_bypass_enabled, true);
     QCOMPARE(out.domain_bypass_rules, in.domain_bypass_rules);
+    QCOMPARE(out.vpn_only_apps, in.vpn_only_apps);
     QCOMPARE(out.excluded_routes, in.excluded_routes);
     QCOMPARE(out.hotkeys_enabled, false);
     QCOMPARE(out.hotkey_toggle, in.hotkey_toggle);

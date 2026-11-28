@@ -360,7 +360,8 @@ Item {
                        text: qsTr("Choose…"); font.pixelSize: 12
                        color: pickMa.containsMouse ? theme.text : theme.accent; font.underline: pickMa.containsMouse
                     MouseArea { id: pickMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor; onClicked: shell.overlay = "apps" } }
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { shell.appPickerTarget = "rules"; shell.overlay = "apps" } } }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
                        text: qsTr("Clear all"); font.pixelSize: 12; visible: backend.appRules.length > 0
                        color: clrApMa.containsMouse ? Qt.lighter(theme.danger, 1.25) : theme.danger
@@ -530,6 +531,93 @@ Item {
                     }
                 }
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.IBeamCursor }
+            }
+
+            Item { Layout.preferredHeight: 14 }
+
+            // ----- Applications that go only through the VPN -----
+            // The app's own list, not the profile's, as on Android: whatever the
+            // Mode above, the routing and the profile, a session always carries
+            // them. Their own picker target, so a pick lands here and not in the
+            // profile's list above.
+            RowLayout { Layout.fillWidth: true; spacing: 10
+                SectionLabel { objectName: "vpnOnlyTitle"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; theme: splitRoot.theme
+                    text: qsTr("Applications — VPN only") }
+                Text { objectName: "vpnOnlyChoose"
+                       Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
+                       text: qsTr("Choose…"); font.pixelSize: 12
+                       color: vpnOnlyPickMa.containsMouse ? theme.text : theme.accent; font.underline: vpnOnlyPickMa.containsMouse
+                    MouseArea { id: vpnOnlyPickMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { shell.appPickerTarget = "vpnonly"; shell.overlay = "apps" } } }
+                Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
+                       text: qsTr("Clear all"); font.pixelSize: 12; visible: backend.vpnOnlyApps.length > 0
+                       color: clrVoMa.containsMouse ? Qt.lighter(theme.danger, 1.25) : theme.danger
+                       font.underline: clrVoMa.containsMouse
+                    MouseArea { id: clrVoMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: shell.showConfirm(qsTr("Remove every application that goes only through the VPN?"),
+                                                     qsTr("Clear"), function(){ backend.clearVpnOnlyApps() }) } }
+            }
+            Flow {
+                objectName: "vpnOnlyChips"
+                Layout.fillWidth: true; spacing: 6
+                visible: backend.vpnOnlyApps.length > 0
+                Layout.topMargin: visible ? 6 : 0
+                Layout.preferredHeight: visible ? implicitHeight : 0
+                Repeater {
+                    model: backend.vpnOnlyApps
+                    Rectangle {
+                        id: voChip
+                        required property string modelData
+                        required property int index
+                        radius: 13; color: theme.surface
+                        implicitWidth: volabel.width + 39; implicitHeight: 28
+                        Text { id: volabel; anchors.left: parent.left; anchors.leftMargin: 11
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: voChip.index < backend.vpnOnlyAppLabels.length
+                                     ? backend.vpnOnlyAppLabels[voChip.index]
+                                     : voChip.modelData.split(/[\\/]/).pop()
+                               width: Math.min(implicitWidth, voChip.parent ? voChip.parent.width - 39 : 190)
+                               elide: Text.ElideRight
+                               color: theme.text; font.pixelSize: 13 }
+                        ChipX { theme: splitRoot.theme; anchors.left: volabel.right; anchors.leftMargin: 5
+                                anchors.verticalCenter: parent.verticalCenter
+                                onClicked: backend.removeVpnOnlyApp(voChip.index) }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 8
+                Layout.topMargin: 6
+                color: voDrop.containsDrag ? theme.surface : theme.inputBg
+                border.width: 1
+                border.color: voDrop.containsDrag ? theme.accent : theme.inputBorder
+                Text { anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                       anchors.right: parent.right; anchors.rightMargin: 12; elide: Text.ElideRight
+                       text: voDrop.containsDrag ? qsTr("Drop to add this application")
+                                                 : qsTr("Drop an application here, or pick one with Choose…")
+                       color: voDrop.containsDrag ? theme.accent : theme.textFaint; font.pixelSize: 13 }
+                DropArea {
+                    id: voDrop
+                    objectName: "vpnOnlyDrop"
+                    anchors.fill: parent
+                    keys: ["text/uri-list"]
+                    onDropped: function(drop) {
+                        if (!drop.hasUrls) { drop.accepted = false; return }
+                        for (var i = 0; i < drop.urls.length; ++i)
+                            backend.addVpnOnlyAppFromPath(drop.urls[i].toString())
+                        drop.accepted = true
+                    }
+                }
+            }
+            Text {
+                objectName: "vpnOnlyHint"
+                Layout.fillWidth: true; Layout.topMargin: 6
+                wrapMode: Text.WordWrap
+                text: qsTr("While the VPN is on, everything these open goes through it, whatever the mode, the routing, the rules and the profile. While the VPN is off, this computer does not stop them.")
+                color: theme.textFaint; font.pixelSize: 11
             }
             Item { Layout.preferredHeight: 16 }
         }

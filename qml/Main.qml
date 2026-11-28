@@ -337,6 +337,9 @@ Window {
 
     property int currentPage: 0
     property string overlay: "" // "", "create", "apps"
+    // Which list the application picker adds to: "rules", the profile's on the
+    // Split page, or "vpnonly", the applications that go only through the VPN.
+    property string appPickerTarget: "rules"
     property int editIndex: -1  // config being edited in the create overlay (-1 = new)
     // Home's + and "Add a config": the Configs page opens with its add menu. Set
     // before currentPage, which loads the page at once; the page clears it.

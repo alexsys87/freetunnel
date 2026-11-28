@@ -49,6 +49,14 @@ class Backend : public QObject {
     Q_PROPERTY(QString sessionTime READ sessionTime NOTIFY tick)
     Q_PROPERTY(QString downSpeed READ downSpeed NOTIFY tick)
     Q_PROPERTY(QString upSpeed READ upSpeed NOTIFY tick)
+    // Home's speed graph: the last minute of the session's speeds, one reading a
+    // second in bytes per second, oldest first (at most kSpeedHistoryLength), and
+    // the speed its top stands for: the highest of either direction, never less
+    // than 64 KB/s, so that a few bytes of keep-alive do not fill it. Empty while
+    // no session is up, and started again with each one.
+    Q_PROPERTY(QList<qreal> downHistory READ downHistory NOTIFY tick)
+    Q_PROPERTY(QList<qreal> upHistory READ upHistory NOTIFY tick)
+    Q_PROPERTY(qreal speedScale READ speedScale NOTIFY tick)
     Q_PROPERTY(QString activeConfig READ activeConfig NOTIFY configChanged)
     Q_PROPERTY(QStringList configs READ configs NOTIFY configsChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY configChanged)
@@ -99,6 +107,10 @@ class Backend : public QObject {
     // when the rules change, and once more when the scan of installed
     // applications finishes, which emits splitChanged for exactly that reason.
     Q_PROPERTY(QStringList appRuleLabels READ appRuleLabels NOTIFY splitChanged)
+    // The programs that go only through the VPN, the app's own list and not a
+    // profile's, and the names to show them by (as appRuleLabels).
+    Q_PROPERTY(QStringList vpnOnlyApps READ vpnOnlyApps NOTIFY splitChanged)
+    Q_PROPERTY(QStringList vpnOnlyAppLabels READ vpnOnlyAppLabels NOTIFY splitChanged)
     // Whether the scan of installed applications has finished; the picker waits on it.
     Q_PROPERTY(bool installedAppsReady READ installedAppsReady NOTIFY splitChanged)
     Q_PROPERTY(QStringList profiles READ profiles NOTIFY splitChanged)
@@ -146,6 +158,10 @@ public:
     QString sessionTime() const;
     QString downSpeed() const;
     QString upSpeed() const;
+    static constexpr int kSpeedHistoryLength = 60;
+    const QList<qreal> &downHistory() const { return m_downHistory; }
+    const QList<qreal> &upHistory() const { return m_upHistory; }
+    qreal speedScale() const;
     QString activeConfig() const;
     const QStringList &configs() const { return m_names; }
     int activeIndex() const { return m_paths.indexOf(m_activePath); }
@@ -276,6 +292,16 @@ public:
     Q_INVOKABLE QVariantList matchingApplications(const QString &query, int limit = 24);
     Q_INVOKABLE void removeAppRule(int index);
     Q_INVOKABLE void clearAppRules();
+
+    // Applications — VPN only. Always in the tunnel while a session runs,
+    // whatever the mode, the rules, the routing and the profile; a change reaches a running
+    // session from the program's next connection, as a program rule's does.
+    const QStringList &vpnOnlyApps() const { return m_settings.vpn_only_apps; }
+    QStringList vpnOnlyAppLabels();
+    Q_INVOKABLE bool addVpnOnlyApp(const QString &rule);
+    Q_INVOKABLE bool addVpnOnlyAppFromPath(const QString &pathOrUrl);
+    Q_INVOKABLE void removeVpnOnlyApp(int index);
+    Q_INVOKABLE void clearVpnOnlyApps();
     Q_INVOKABLE void restoreDefaultExcludedRoutes();
 
     // Add the built-in "Recommended for Russia" domain set to the active profile.
@@ -394,6 +420,7 @@ private:
     void startGeoRouting();
     bool setGeoSource(bool sites, const QString &source);
     void applyProfileEdit(); // persist, apply and announce an edit to the Split page's profile
+    void applyVpnOnlyEdit(); // the same for the list of programs that go only through the VPN
     void reconnectActiveConfig(); // disconnect then reconnect (config switch / live rule apply)
     void startConnectAttempt();   // connectVpn() past its "already busy" check
     void settleRefusedConnect();  // an error with no state ends the optimistic "Connecting…"
@@ -578,6 +605,7 @@ private:
     QTimer m_autoConnectTimer; // "Connect on startup", until it fires or a disconnect stops it
     quint64 m_accUp = 0, m_accDown = 0; // bytes accumulated since last tick
     double m_upRate = 0, m_downRate = 0; // bytes/sec
+    QList<qreal> m_downHistory, m_upHistory; // Home's speed graph, oldest first
 
     QString m_lastErrorMsg;       // last error shown as a toast (for de-duping)
     qint64 m_lastErrorAt = 0;     // ms epoch of that toast

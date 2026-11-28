@@ -117,6 +117,7 @@ private slots:
     void connectReachesConnectedAndDisconnects();
     void anAppRuleTakesItsOwnConnectionOutOfTheTunnel();
     void selectiveModeSendsAMatchedAppTheOtherWay();
+    void aVpnOnlyAppStaysInTheTunnel();
     void aRuleAddedMidSessionDecidesTheNextConnection();
     void withNoAppRulesNothingIsForcedAndNothingIsLookedUp();
     void aBurstPastTheLookupBudgetIsKeptInTheTunnel();
@@ -388,6 +389,45 @@ void TestQtTrustTunnelClient::selectiveModeSendsAMatchedAppTheOtherWay()
     req.src_ip = "127.0.0.1";
 
     QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_FORCE_REDIRECT);
+}
+
+// A program that goes only through the VPN enters the tunnel: a "Bypass VPN" rule
+// that names it does not take it out, and "Through VPN" carries it with no rule
+// of its own. Without the list, the same connection takes the rules' answer.
+void TestQtTrustTunnelClient::aVpnOnlyAppStaysInTheTunnel()
+{
+    auto &ctl = mockcore::Controller::instance();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QString self = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+
+    m_client->setVpnMode(false);
+    m_client->setAppRules({self});
+    m_client->setVpnOnlyApps({self});
+
+    beginConnect();
+    QTRY_VERIFY(ctl.connectCallCount() >= 1);
+    const quint64 id = ctl.lastClientId();
+
+    ag::VpnConnectRequestSnapshot req;
+    req.id = 3;
+    req.proto = IPPROTO_TCP;
+    req.family = AF_INET;
+    req.src_port = server.serverPort();
+    req.src_ip = "127.0.0.1";
+    QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_FORCE_REDIRECT);
+
+    // On the client's own thread and waited for: the mode reaches the program
+    // rules' snapshot there.
+    QVERIFY(QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection,
+                                      Q_ARG(bool, true)));
+    m_client->setAppRules({});
+    req.id = 4;
+    QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_FORCE_REDIRECT);
+
+    m_client->setVpnOnlyApps({});
+    req.id = 5;
+    QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_DEFAULT);
 }
 
 // The GUI no longer rebuilds the tunnel when a program rule changes: it counts on

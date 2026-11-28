@@ -1,6 +1,8 @@
 // cppcheck-suppress-file missingIncludeSystem
 #include "app/Backend.h"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
@@ -313,7 +315,31 @@ void Backend::onStatsTick()
     m_downRate = static_cast<double>(m_accDown);
     m_upRate = static_cast<double>(m_accUp);
     m_accUp = m_accDown = 0;
+    // The graph is of the session that is up: nothing while there is none, and
+    // a new one starts from an empty graph.
+    if (m_connected) {
+        m_downHistory.append(m_downRate);
+        m_upHistory.append(m_upRate);
+        while (m_downHistory.size() > kSpeedHistoryLength)
+            m_downHistory.removeFirst();
+        while (m_upHistory.size() > kSpeedHistoryLength)
+            m_upHistory.removeFirst();
+    } else if (!m_downHistory.isEmpty() || !m_upHistory.isEmpty()) {
+        m_downHistory.clear();
+        m_upHistory.clear();
+    }
     emit tick();
+}
+
+qreal Backend::speedScale() const
+{
+    constexpr qreal kFloor = 64000; // 64 KB/s
+    qreal top = kFloor;
+    for (qreal v : m_downHistory)
+        top = std::max(top, v);
+    for (qreal v : m_upHistory)
+        top = std::max(top, v);
+    return top;
 }
 
 QString Backend::statusText() const {

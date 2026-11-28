@@ -61,6 +61,11 @@ struct AppSettings {
     // This is the ACTIVE profile's list, mirrored out of profile_app_rules the
     // same way domain_bypass_rules is mirrored out of profiles.
     QStringList app_rules;
+    // The programs that go only through the VPN (Applications — VPN only): the
+    // app's own list, not a profile's. While a session runs they are always in
+    // the tunnel, whatever the mode, the rules, the geo routing and the profile
+    // (core/AppRules.h, appActionFor).
+    QStringList vpn_only_apps;
 
     // Split-tunnel profiles: named sets of rules. active_profile is the profile
     // currently being *edited* on the Split page; its rules mirror into

@@ -51,6 +51,8 @@ public:
     // Per-application split tunnelling; read the same way as the routes list,
     // with setVpnMode deciding which way a match goes.
     void setAppRules(const std::vector<std::string> &rules);
+    // The programs that go only through the VPN; sent again to every new helper.
+    void setVpnOnlyApps(const std::vector<std::string> &rules);
     // The three above as one command, which is how an edit made while connected
     // has to travel: the helper hands them to the running session together, so
     // nothing is routed by half of an edit.
@@ -153,6 +155,7 @@ private:
     std::vector<std::string> m_excludedRoutes;
     bool m_selective = false;
     std::vector<std::string> m_appRules;
+    std::vector<std::string> m_vpnOnlyApps;
     // The geo list as Backend last set it, and as the helper last had it: sent
     // only when the two differ, which for a list of megabytes matters. Cleared
     // with the helper, which takes its copy with it.

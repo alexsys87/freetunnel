@@ -117,4 +117,14 @@ bool appMatchesRules(const AppIdentity &app, const QStringList &rules);
 // tunnels one the user excluded.
 AppAction appActionFor(const AppIdentity &app, const QStringList &rules, bool selectiveMode);
 
+// The same decision with the programs that go only through the VPN (Split
+// tunnelling > Applications — VPN only), which are the app's own list and not a
+// profile's. Everything they open enters the tunnel (ForceTunnel), whatever the
+// mode, the program rules, the address and domain rules and the geo lists: a
+// program someone has said must only use the VPN is not sent around it by a
+// list that was written for every other one. `rules` keeps its meaning for
+// every other program.
+AppAction appActionFor(const AppIdentity &app, const QStringList &rules, bool selectiveMode,
+                       const QStringList &vpnOnly);
+
 } // namespace freetunnel

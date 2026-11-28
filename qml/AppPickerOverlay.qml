@@ -51,6 +51,14 @@ Item {
         searchField.forceActiveFocus()
     }
 
+    // Into the list that opened the picker: the profile's, or the applications
+    // that go only through the VPN.
+    readonly property bool toVpnOnly: shell.appPickerTarget === "vpnonly"
+    function take(path) {
+        if (toVpnOnly) backend.addVpnOnlyApp(path)
+        else backend.addAppRule(path)
+    }
+
     function applyFilter(text) {
         var q = text.trim().toLowerCase()
         if (q.length === 0) { appList.model = allApps; return }
@@ -112,7 +120,7 @@ Item {
                     // name — because it comes from the list, not from a guess.
                     onAccepted: {
                         if (appList.model.length > 0) {
-                            backend.addAppRule(appList.model[0].path)
+                            pickerRoot.take(appList.model[0].path)
                             pickerRoot.shell.overlay = ""
                         }
                     }
@@ -152,7 +160,7 @@ Item {
                     MouseArea {
                         id: rowMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: {
-                            backend.addAppRule(modelData.path)
+                            pickerRoot.take(modelData.path)
                             pickerRoot.shell.overlay = ""
                         }
                     }
@@ -194,7 +202,10 @@ Item {
                      ? [qsTr("Programs and shortcuts (*.exe *.lnk)"), qsTr("All files (*)")]
                      : [qsTr("Applications (*.desktop *.app)"), qsTr("All files (*)")]
         onAccepted: {
-            pickerRoot.backend.addApplicationFromPath(fileDlg.selectedFile.toString())
+            if (pickerRoot.toVpnOnly)
+                pickerRoot.backend.addVpnOnlyAppFromPath(fileDlg.selectedFile.toString())
+            else
+                pickerRoot.backend.addApplicationFromPath(fileDlg.selectedFile.toString())
             pickerRoot.shell.overlay = ""
         }
     }

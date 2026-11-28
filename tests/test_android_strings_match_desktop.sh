@@ -47,6 +47,8 @@ cat > "$TMP/table.jsonl" <<'TABLE'
 ["text_applications_through_vpn", "SplitPage", "Applications — via VPN"]
 ["text_applications_bypass_vpn", "SplitPage", "Applications — bypass VPN"]
 ["text_choose", "SplitPage", "Choose…"]
+["vpn_only_title", "SplitPage", "Applications — VPN only"]
+["vpn_only_clear_question", "SplitPage", "Remove every application that goes only through the VPN?"]
 ["text_general", "SettingsPage", "General"]
 ["text_theme", "SettingsPage", "Theme"]
 ["text_theme_system", "SettingsPage", "System"]
@@ -317,10 +319,8 @@ text_no_browser
 language_english
 language_russian
 
-## Applications that go only through the VPN and have no internet without it: Android's per-app VPN, which the desktop has none of
-vpn_only_title
+## Applications that go only through the VPN have no internet without it on Android alone, by a per-app VPN the desktop has none of
 vpn_only_hint
-vpn_only_clear_question
 vpn_only_locked
 vpn_only_connect
 

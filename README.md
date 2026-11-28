@@ -263,6 +263,19 @@ What to expect:
   do, from a folder named after each version, names the app and keeps matching
   it after its updates.
 
+### Applications that go only through the VPN
+
+The last list of the page, **Applications — VPN only**, is the app's own and
+not a profile's: pick programs with *Choose…* or drop them on it. While the VPN
+is on they are always in it, whatever the **Mode**, the **Routing** and the
+profile. Every connection they open goes through the tunnel: neither a
+*Bypass VPN* rule that names them, an address or domain rule, nor a geo list
+sends it around.
+
+Like a program rule, a change applies from the program's next connection. On
+Android these applications also have no internet while the VPN is off; on a
+computer FreeTunnel does not block them then.
+
 ### Profiles
 
 Rules are grouped into profiles, addresses and programs both, and a config can
