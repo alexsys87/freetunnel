@@ -9,6 +9,15 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Connections that go around the VPN survive its reconnecting.** When the
+  connection to the server dropped and FreeTunnel reconnected, every open
+  connection was closed, the ones routed around the VPN too: a download, an
+  SSH session or a call to a site on the bypass list broke for nothing. Now
+  only the connections that went through the VPN are closed; the others carry
+  on, and a direct connection still opening finishes opening. When the
+  computer's own network changes (another Wi-Fi, a cable), every connection
+  is still reset, so that applications reconnect at once. On Windows, macOS
+  and Linux.
 - **Linux: servers on this machine answer while the VPN is on, and nothing
   goes around it by its source port.** Only SSH and VNC servers (TCP ports
   1–1024 and 5900–5920) could answer connections from the local network or
