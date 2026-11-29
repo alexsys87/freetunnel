@@ -9,6 +9,19 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
+  The VPN core matches every name under such a mask, but the Split tunnelling
+  page refused it. A bare `ru` is still refused.
+- **A config whose name holds `%1` or `%2` keeps its name** when another one
+  with the same name is imported: the second "50%1 off" was saved as
+  "502 off-%2".
+- **A config file with dotted tunnel keys stays one the VPN core takes.** A
+  file that set `listener.tun.mtu_size = 1400` at its top, or `tun.mtu_size`
+  under `[listener]`, became invalid once FreeTunnel saved it, and could no
+  longer connect. Such keys now move under `[listener.tun]`, so the file keeps
+  the routing it asked for.
+- **Home's logo turns grey as soon as you disconnect**, not when the VPN core
+  reports that the tunnel is down.
 - **A locked keyring is no longer taken for a config with no password.** When
   the system's password store could not be read (a locked keyring, a Keychain
   prompt that was dismissed), FreeTunnel read the password as empty: the

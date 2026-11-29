@@ -1029,8 +1029,12 @@ class TvDeviceTest {
         eventually("The export menu opens for the QR code") { overlayTag(a, "select") != null }
         click(a, "select:2")
         eventually("The QR card opens") { overlayTag(a, "qr") != null }
+        // The code holds the password, as the link does: no screenshot of it while it is up.
+        fun secure() = onMain { a.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+        assertTrue("The window is FLAG_SECURE while the QR card is up", secure())
         click(a, "qr:back")
         eventually("The QR card closes") { overlayTag(a, "qr") == null }
+        assertFalse("FLAG_SECURE goes with the QR card", secure())
         // The file: a phone's screen to save to is not driven from here; a TV without one says so.
         val picker = context.packageManager.resolveActivity(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/octet-stream"), 0)

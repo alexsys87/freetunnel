@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
+  The VPN core matches every name under such a mask, but the Split page
+  refused it. A bare `ru` is still refused.
+- **The QR code of a config is kept out of screenshots.** It holds the VPN
+  password, as the link does; while the card is up, screenshots, screen
+  recordings and the recents thumbnail show nothing of it.
 - **Settings says when Android does not block traffic without the VPN.** The
   kill switch holds only while FreeTunnel runs. Under it, on a phone or tablet
   with Android 10 or later, Settings now shows a notice while Android's
