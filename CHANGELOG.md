@@ -19,6 +19,33 @@ compare link at the bottom of its release notes.
   in, on any port, TCP and UDP, and every other packet goes through the
   tunnel. Without nftables FreeTunnel keeps the old rules and says so in its
   log; the .deb package recommends it.
+- **A new config's certificate is always checked.** The VPN core kept one
+  cache of TLS sessions for every server of the same name, and a resumed
+  session skips the certificate check. So after a config's certificate was
+  changed, or another config for the same server name was used, the first
+  handshake could resume a session of the old one, and the new certificate
+  pin was not checked. Each connect now starts its own cache, keyed by the
+  server's address too; reconnecting within the same session can still
+  resume. On Windows, macOS and Linux.
+- **Sites that go around the VPN keep working while it reconnects.** With the
+  kill switch on, every DNS query was dropped while FreeTunnel reconnected to
+  the server, the ones for sites routed around the VPN too, so those stopped
+  opening although their traffic was allowed. And the moment the server
+  connection dropped, every application's DNS connection was closed, losing
+  the answers on their way. Now names routed around the VPN are still looked
+  up directly, on the connections they were asked on; names routed through it
+  wait for the VPN, as before. On Windows, macOS and Linux.
+- **Domain rules hold whatever the letter case.** The VPN core compared names
+  exactly, so a name looked up as `Example.COM`, or as `example.com.` with the
+  root's dot (resolvers do both, some on purpose), did not match the rule for
+  `example.com`, and the connection took the other route: around the VPN in
+  *Through VPN* mode, or through it in *Bypass VPN* mode. Rules and names are
+  now compared as DNS compares them, on Windows, macOS and Linux.
+- **Windows: a launch while FreeTunnel is closing no longer gets lost.** A link
+  or a second start that reached the app as it was quitting was tried once
+  more and then dropped, so neither the old window nor a new one took it. It
+  is now tried again for a few seconds, until the closing app is gone and the
+  new one starts.
 - **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
   The VPN core matches every name under such a mask, but the Split tunnelling
   page refused it. A bare `ru` is still refused.

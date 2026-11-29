@@ -1,0 +1,143 @@
+diff --git a/core/src/domain_filter.cpp b/core/src/domain_filter.cpp
+index c1753a5..e90b032 100644
+--- a/core/src/domain_filter.cpp
++++ b/core/src/domain_filter.cpp
+@@ -4,6 +4,9 @@
+ #include "vpn/internal/utils.h"
+ #include "vpn/utils.h"
+ 
++#include <algorithm>
++#include <string>
++
+ #define log_filter(f_, lvl_, fmt_, ...) lvl_##log((f_)->m_log, fmt_, ##__VA_ARGS__)
+ 
+ namespace ag {
+@@ -11,6 +14,21 @@ namespace ag {
+ static constexpr std::string_view WWW_PREFIX = "www.";
+ static constexpr std::string_view WILDCARD_PREFIX = "*.";
+ 
++// DNS names are ASCII case-insensitive, randomized query casing included, and a
++// name may end with the root's dot. Only the key the filter matches by is made
++// canonical: the DNS packet and the name in a log are left as they came. A name
++// ending with two dots is not one, and keeps them, so it matches nothing.
++static std::string canonical_domain(std::string_view domain) {
++    if (domain.ends_with('.') && !domain.ends_with("..")) {
++        domain.remove_suffix(1);
++    }
++    std::string result(domain);
++    std::transform(result.begin(), result.end(), result.begin(), [](char c) {
++        return c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : c;
++    });
++    return result;
++}
++
+ enum DomainFilter::MatchFlags : uint32_t {
+     DFMM_EXACT,      // match the domain itself and www. + the domain
+     DFMM_SUBDOMAINS, // match only subdomains and www. + the domain, but not the domain itself
+@@ -73,6 +91,8 @@ DomainFilter::ParseResult DomainFilter::parse_entry(std::string_view entry) {
+         last_ch = ch;
+     }
+ 
++    const std::string canonical = canonical_domain(entry);
++    entry = canonical;
+     MatchFlagsSet match_flags;
+ 
+     if (starts_with(entry, WILDCARD_PREFIX)) {
+@@ -136,6 +156,8 @@ bool DomainFilter::update_exclusions(VpnMode mode_, std::string_view exclusions)
+ }
+ 
+ DomainFilterMatchStatus DomainFilter::match_domain(std::string_view domain) const {
++    const std::string canonical = canonical_domain(domain);
++    domain = canonical;
+     bool www_prefixed = starts_with(domain, WWW_PREFIX);
+     std::string seek = !www_prefixed ? std::string(domain) : std::string(domain.substr(WWW_PREFIX.length()));
+ 
+diff --git a/core/test/test_dns_routing.cpp b/core/test/test_dns_routing.cpp
+index faa4777..f9166bc 100644
+--- a/core/test/test_dns_routing.cpp
++++ b/core/test/test_dns_routing.cpp
+@@ -1276,3 +1276,41 @@ TEST_F(DnsRoutingAllProxies, RemoveSvcParamsEchConfig) {
+     str.reset(ldns_rr2str(ldns_rr_list_rr(ldns_pkt_answer(pkt.get()), 0)));
+     ASSERT_STREQ("1.tls-ech.dev.\t60\tIN\tHTTPS\t1 .\n", str.get());
+ }
++
++// FreeTunnel: a DNS query is routed by its decoded name, not its wire casing,
++// and a rule written with capitals or the root's dot means the same name. The
++// query itself is passed on as it came.
++using CanonicalDnsSample = std::tuple<VpnMode, const char *, const char *, bool>;
++class FreeTunnelCanonicalDns : public DnsRoutingBase, public testing::WithParamInterface<CanonicalDnsSample> {};
++
++TEST_P(FreeTunnelCanonicalDns, KeepsTheSelectedRoute) {
++    const auto [mode, rules, domain, through_vpn] = GetParam();
++    vpn.update_exclusions(mode, rules);
++    ASSERT_NO_FATAL_FAILURE(open_connection());
++    ASSERT_NO_FATAL_FAILURE(raise_dns_request(domain));
++    if (through_vpn) {
++        run_event_loop_once();
++        ASSERT_EQ(1, redirect_upstream->connections.size());
++        ASSERT_EQ(0, system_complete);
++    } else {
++        mock_system_dns_server->expect({
++                .request = MockDnsServer::Request{.tcp = false, .qtype = 1, .qname = AG_FMT("{}.", domain)},
++        });
++        vpn_event_loop_exit(ev_loop.get(), DEFAULT_TIMEOUT);
++        vpn_event_loop_run(ev_loop.get());
++        ASSERT_EQ(1, system_complete);
++        ASSERT_EQ(0, redirect_upstream->connections.size());
++    }
++    ASSERT_EQ(0, system_unexpected);
++    ASSERT_EQ(0, bypass_upstream->connections.size());
++}
++
++INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelCanonicalDns,
++        testing::Values(CanonicalDnsSample{VPN_MODE_GENERAL, "bypass.example", "ByPaSs.ExAmPlE", false},
++                CanonicalDnsSample{VPN_MODE_SELECTIVE, "selected.example", "SeLeCtEd.ExAmPlE", true},
++                CanonicalDnsSample{VPN_MODE_GENERAL, "ByPaSs.Example.", "bypass.example", false},
++                CanonicalDnsSample{VPN_MODE_SELECTIVE, "Selected.Example.", "selected.example", true},
++                CanonicalDnsSample{VPN_MODE_GENERAL, "*.example", "SuB.ExAmPlE", false},
++                CanonicalDnsSample{VPN_MODE_SELECTIVE, "*.example", "SuB.ExAmPlE", true},
++                CanonicalDnsSample{VPN_MODE_GENERAL, "bypass.example", "OtHeR.ExAmPlE", true},
++                CanonicalDnsSample{VPN_MODE_SELECTIVE, "selected.example", "OtHeR.ExAmPlE", false}));
+diff --git a/core/test/test_domain_filter.cpp b/core/test/test_domain_filter.cpp
+index 042e8c1..6b6f5e6 100644
+--- a/core/test/test_domain_filter.cpp
++++ b/core/test/test_domain_filter.cpp
+@@ -42,6 +42,7 @@ TEST_P(DomainMatch, Test) {
+ }
+ 
+ static const MatchTestParam DOMAIN_MATCH_TEST_SAMPLES[] = {
++        {VPN_MODE_GENERAL, "example.com", "example.com."},
+         {VPN_MODE_GENERAL, "example.com", "example.com"},
+         {VPN_MODE_GENERAL, "example.com    example.org", "example.com"},
+         {VPN_MODE_GENERAL, "example.com example.org", "example.org"},
+@@ -72,7 +73,6 @@ static const MatchTestParam DOMAIN_NOMATCH_TEST_SAMPLES[] = {
+         {VPN_MODE_GENERAL, "example.com", "sub.sub.example.com"},
+         {VPN_MODE_GENERAL, "example.com", "www.example.org"},
+         {VPN_MODE_GENERAL, "example.com", "sub.example.org"},
+-        {VPN_MODE_GENERAL, "example.com", "example.com."},
+         {VPN_MODE_GENERAL, "example.com", "*.example.com"},
+ };
+ INSTANTIATE_TEST_SUITE_P(Simple, DomainNoMatch, testing::ValuesIn(DOMAIN_NOMATCH_TEST_SAMPLES));
+@@ -221,3 +221,22 @@ TEST(DomainFilterTest, ValidateEntry) {
+     ASSERT_EQ(DFVS_OK_PORT, DomainFilter::validate_entry("*:443"));
+     ASSERT_EQ(DFVS_OK_PORT, DomainFilter::validate_entry("*:65535"));
+ }
++
++// FreeTunnel: a name is matched as DNS compares names, in any letter case and
++// with or without the root's dot, whether it is the rule's or the connection's.
++TEST(MatchTest, FreeTunnelCanonicalNames) {
++    for (VpnMode mode : {VPN_MODE_GENERAL, VPN_MODE_SELECTIVE}) {
++        DomainFilter filter;
++        ASSERT_TRUE(filter.update_exclusions(mode, "WWW.ExAmPlE.CoM. *.SuB.Example.NET."));
++        for (const char *name :
++                {"example.com", "EXAMPLE.COM", "WwW.Example.Com.", "a.sub.example.net", "A.SuB.ExAmPlE.NeT."}) {
++            EXPECT_EQ(filter.match_domain(name), DFMS_EXCLUSION) << name;
++        }
++        for (const char *name : {"otherexample.com", "example.com.evil", "sub.example.net", "example.com.."}) {
++            EXPECT_EQ(filter.match_domain(name), DFMS_DEFAULT) << name;
++        }
++        SockAddrTag tag{SocketAddress("192.0.2.8", 443)};
++        filter.add_resolved_tag(tag, "EXAMPLE.COM");
++        EXPECT_EQ(filter.match_tag(tag).status, DFMS_EXCLUSION);
++    }
++}
