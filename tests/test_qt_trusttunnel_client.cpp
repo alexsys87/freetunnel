@@ -165,7 +165,7 @@ private slots:
     void aRuleEditReachesTheRunningSessionWithoutANewOne();
     void anEditThatChangesNothingLeavesTheSessionAlone();
     void splitRoutingChangesTheSessionInOneStep();
-    void theCoreHasTheNewModeBeforeTheProgramRulesChange();
+    void theCoreAndTheProgramRulesShareOneVersion();
     void anEditMadeWhileTheSessionIsBuiltReachesItOnceBuilt();
     void aBurstOfEditsLeavesTheSessionOnTheLastOne();
     void theGeoListRoutesOnlyWhileSwitchedOn();
@@ -422,11 +422,13 @@ void TestQtTrustTunnelClient::aVpnOnlyAppStaysInTheTunnel()
     // rules' snapshot there.
     QVERIFY(QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection,
                                       Q_ARG(bool, true)));
-    m_client->setAppRules({});
+    QVERIFY(QMetaObject::invokeMethod(m_client, "setAppRules", Qt::BlockingQueuedConnection,
+                                      Q_ARG(QStringList, QStringList())));
     req.id = 4;
     QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_FORCE_REDIRECT);
 
-    m_client->setVpnOnlyApps({});
+    QVERIFY(QMetaObject::invokeMethod(m_client, "setVpnOnlyApps", Qt::BlockingQueuedConnection,
+                                      Q_ARG(QStringList, QStringList())));
     req.id = 5;
     QCOMPARE(ctl.fireConnectRequest(id, req).action, ag::VPN_CA_DEFAULT);
 }
@@ -1188,10 +1190,11 @@ void TestQtTrustTunnelClient::aRuleEditReachesTheRunningSessionWithoutANewOne()
     QCOMPARE(m_lastState, State::Connected);
 }
 
-// The core resets every connection it carries when it is handed exclusions, and
-// the GUI sends every list again after any split-tunnelling edit, a program rule
-// included. Passing on an edit that changes nothing the core routes by would cut
-// every open connection for a change that did not concern them.
+// The GUI sends every list again after any split-tunnelling edit, a program rule
+// included. An edit that changes nothing raises no version and sends nothing. One
+// of the program rules alone goes to the core with the same mode and list and a
+// new version (vendor/trusttunnel/10-*.patch), which the core takes without
+// resetting a connection: only a new mode or list does that.
 void TestQtTrustTunnelClient::anEditThatChangesNothingLeavesTheSessionAlone()
 {
     auto &ctl = mockcore::Controller::instance();
@@ -1206,11 +1209,25 @@ void TestQtTrustTunnelClient::anEditThatChangesNothingLeavesTheSessionAlone()
     QMetaObject::invokeMethod(m_client, "setSplitRouting", Qt::BlockingQueuedConnection,
                               Q_ARG(QStringList, QStringList({QStringLiteral("seed.example")})),
                               Q_ARG(bool, false), Q_ARG(QStringList, QStringList({ownProgram()})));
-    QCOMPARE(ctl.exclusionUpdates().size(), size_t(1));
+    std::vector<mockcore::ExclusionsUpdate> updates = ctl.exclusionUpdates();
+    QCOMPARE(updates.size(), size_t(2));
+    QCOMPARE(updates.at(1).mode, updates.at(0).mode);
+    QCOMPARE(updates.at(1).exclusions, updates.at(0).exclusions);
+    QVERIFY(updates.at(0).generation.has_value() && updates.at(1).generation.has_value());
+    QVERIFY(*updates.at(1).generation > *updates.at(0).generation);
+
+    // The very same lists again: nothing.
+    QMetaObject::invokeMethod(m_client, "setSplitRouting", Qt::BlockingQueuedConnection,
+                              Q_ARG(QStringList, QStringList({QStringLiteral("seed.example")})),
+                              Q_ARG(bool, false), Q_ARG(QStringList, QStringList({ownProgram()})));
+    QCOMPARE(ctl.exclusionUpdates().size(), size_t(2));
 
     QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection,
                               Q_ARG(bool, true));
-    QCOMPARE(ctl.exclusionUpdates().size(), size_t(2)); // and a real change still goes
+    updates = ctl.exclusionUpdates();
+    QCOMPARE(updates.size(), size_t(3)); // and a real change still goes
+    QCOMPARE(updates.at(2).mode, int(ag::VPN_MODE_SELECTIVE));
+    QVERIFY(*updates.at(2).generation > *updates.at(1).generation);
 }
 
 // Domains, mode and programs from one edit reach the session together. Taken one
@@ -1244,13 +1261,16 @@ void TestQtTrustTunnelClient::splitRoutingChangesTheSessionInOneStep()
 }
 
 // A connection is routed in two places: the program rules decide it as it
-// arrives, and the core applies the mode when it completes it, in the order its
-// queue was filled. Taking the last program out of "Through VPN" switches the
-// core back to the full tunnel. Were the program rules dropped before the core
-// had the new mode, that program's next connection would carry no rule into a
-// core still selective, and leave the tunnel. So at the instant the core is
-// handed the update, the old program rules must still be the ones deciding.
-void TestQtTrustTunnelClient::theCoreHasTheNewModeBeforeTheProgramRulesChange()
+// arrives, and the core applies the mode when it completes it. Nothing changes
+// both at once, so they share a version: the program rules are published with a
+// new one, the core is handed the mode and list with the same one, and the core
+// completes only a decision made under the version it has
+// (vendor/trusttunnel/10-*.patch). Without that, taking the last program out of
+// "Through VPN" could send its next connection around a core still selective.
+// This checks FreeTunnel's half: at the instant the core is handed an update,
+// the decisions being made carry that update's version, by the new rules; one
+// made before it carries an older version, which the core rejects.
+void TestQtTrustTunnelClient::theCoreAndTheProgramRulesShareOneVersion()
 {
     auto &ctl = mockcore::Controller::instance();
     QTcpServer server;
@@ -1261,40 +1281,45 @@ void TestQtTrustTunnelClient::theCoreHasTheNewModeBeforeTheProgramRulesChange()
     const quint64 id = connectedWithLiveSession();
     QVERIFY(id != 0);
     QCOMPARE(ctl.exclusionUpdates().at(0).mode, int(ag::VPN_MODE_SELECTIVE));
+    const ag::VpnConnectDecision before = ctl.fireConnectRequest(id, ownConnection(server, 19));
+    QCOMPARE(before.action, ag::VPN_CA_FORCE_REDIRECT);
+    QVERIFY(before.routing_generation.has_value());
 
-    ag::VpnConnectAction atUpdate = ag::VPN_CA_REJECT;
+    ag::VpnConnectDecision atUpdate;
     int hooked = 0;
     ctl.setUpdateHook([&](uint64_t client) {
         if (client != id)
             return;
-        atUpdate = ctl.fireConnectRequest(id, ownConnection(server, 20 + hooked)).action;
+        atUpdate = ctl.fireConnectRequest(id, ownConnection(server, 20 + hooked));
         ++hooked;
     });
     const auto clearHook = qScopeGuard([&ctl]() { ctl.setUpdateHook(nullptr); });
+    const auto lastVersion = [&ctl]() { return ctl.exclusionUpdates().back().generation; };
 
     // The last program taken out: the GUI falls back to the full tunnel.
     QMetaObject::invokeMethod(m_client, "setSplitRouting", Qt::BlockingQueuedConnection,
                               Q_ARG(QStringList, QStringList({QStringLiteral("seed.example")})),
                               Q_ARG(bool, false), Q_ARG(QStringList, QStringList()));
     QCOMPARE(hooked, 1);
-    QVERIFY2(atUpdate == ag::VPN_CA_FORCE_REDIRECT,
-             "the program rules changed before the core had the new mode, so the program "
-             "just taken out of Through VPN was sent around the still-selective core");
-    QCOMPARE(ctl.fireConnectRequest(id, ownConnection(server, 30)).action, ag::VPN_CA_DEFAULT);
+    QVERIFY(lastVersion().has_value());
+    QCOMPARE(atUpdate.routing_generation, lastVersion());
+    QCOMPARE(atUpdate.action, ag::VPN_CA_DEFAULT);
+    QVERIFY2(*before.routing_generation < *lastVersion(),
+             "a decision made under the old rules carries the new version, and the core would take it");
 
-    // The Mode switch alone keeps the same order: back to "Through VPN" with the
-    // program listed, then to "Bypass VPN", where the listed program leaves.
+    // The Mode switch alone keeps the two together too: back to "Through VPN"
+    // with the program listed, then to "Bypass VPN", where the listed program leaves.
     QMetaObject::invokeMethod(m_client, "setSplitRouting", Qt::BlockingQueuedConnection,
                               Q_ARG(QStringList, QStringList({QStringLiteral("seed.example")})),
                               Q_ARG(bool, true), Q_ARG(QStringList, QStringList({ownProgram()})));
     QCOMPARE(hooked, 2);
+    QCOMPARE(atUpdate.routing_generation, lastVersion());
+    QCOMPARE(atUpdate.action, ag::VPN_CA_FORCE_REDIRECT);
     QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection,
                               Q_ARG(bool, false));
     QCOMPARE(hooked, 3);
-    QVERIFY2(atUpdate == ag::VPN_CA_FORCE_REDIRECT,
-             "setVpnMode changed the program rules' mode before the core's");
-    QCOMPARE(ctl.fireConnectRequest(id, ownConnection(server, 31)).action,
-             ag::VPN_CA_FORCE_BYPASS);
+    QCOMPARE(atUpdate.routing_generation, lastVersion());
+    QCOMPARE(atUpdate.action, ag::VPN_CA_FORCE_BYPASS);
 }
 
 // The GUI no longer rebuilds a session that is still being built when a rule

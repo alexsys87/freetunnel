@@ -68,6 +68,8 @@ struct ExclusionsUpdate {
     uint64_t client = 0;
     int mode = -1; // ag::VpnMode
     std::string exclusions;
+    // The routing version handed with it (update_routing), none for update_exclusions.
+    std::optional<uint64_t> generation;
 };
 
 class Controller {
@@ -445,9 +447,10 @@ public:
                     NetworkChange{state, outbound, it->second.dnsReads.size()});
     }
 
-    void onUpdateExclusions(uint64_t id, int mode, std::string exclusions)
+    void onUpdateExclusions(uint64_t id, int mode, std::string exclusions,
+                            std::optional<uint64_t> generation = std::nullopt)
     {
-        ExclusionsUpdate update{id, mode, std::move(exclusions)};
+        ExclusionsUpdate update{id, mode, std::move(exclusions), generation};
         int count = 0;
         std::function<void(uint64_t)> hook;
         {

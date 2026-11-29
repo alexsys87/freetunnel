@@ -331,7 +331,13 @@ QtTrustTunnelClient::AttemptPtr QtTrustTunnelClient::prepareAttempt(quint64 atte
             return nullptr;
         }
         applyCoreLogPathToConfigLocked();
-        ctx->routing = Routing{m_config->mode, m_config->exclusions};
+        {
+            // The session starts at the routing's current version: the core
+            // completes only decisions made under it (vendor/trusttunnel/10-*.patch).
+            std::lock_guard<std::mutex> rulesLock(m_appRules->mutex);
+            m_config->routing_generation = m_appRules->generation;
+        }
+        ctx->routing = Routing{m_config->mode, m_config->exclusions, m_config->routing_generation};
         ctx->config = std::move(*m_config);
         m_config.reset();
     }

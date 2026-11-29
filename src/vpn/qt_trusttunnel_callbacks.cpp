@@ -231,6 +231,8 @@ QtTrustTunnelClient::makeConnectRequestHandler(const GuardPtr &guard, quint64 se
             vpnOnly = appRules->vpnOnly;
             selective = appRules->selective;
             verbose = appRules->verbose;
+            // In the same lock as the rules: the version they are.
+            decision->routing_generation = appRules->generation;
         }
         // No rules means the feature is off, and off must cost nothing: no
         // table walk, and the same VPN_CA_DEFAULT the wrapper answered before
