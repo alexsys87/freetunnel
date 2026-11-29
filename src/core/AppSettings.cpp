@@ -41,7 +41,8 @@ static bool isEveryAddressRoute(const QString &route) {
 }
 
 QStringList recommendedRussiaDomains() {
-    // RU services that TrustTunnel's DOMAIN_FILTER accepts (no TLD-only *.ru / .ru).
+    // A list of RU services, not the whole zone: DOMAIN_FILTER takes *.ru too, but
+    // that would send every Russian site around the tunnel.
     // They are in data/split/recommended-russia.txt, one file for this and the Android
     // app, and cmake/SharedData.cmake turns that into the include file below.
     return sanitizedBypassRules({
