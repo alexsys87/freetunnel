@@ -238,6 +238,10 @@ QString Backend::configDeepLink(int index) const
     // without it the server turns the client away. One the core could not use is
     // left out, as encodeDeepLink() leaves it.
     dl.clientRandomAuthKey = freetunnel::endpointClientRandomAuthKey(content);
+    // And its TLS profile (tag 0x10): a server set up for one ClientHello may turn
+    // every other away. A name the core does not know is left out, as
+    // encodeDeepLink() leaves it.
+    dl.tlsProfile = freetunnel::endpointTlsProfile(content);
     return freetunnel::encodeDeepLink(dl);
 }
 

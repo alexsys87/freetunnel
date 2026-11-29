@@ -491,6 +491,11 @@ must also allow GitHub Actions to create pull requests.
 5. Then add it to the list in the script, by its full TOML path
    (`listener.tun.netns`, not `netns`).
 
+   The script also compares the core's `tls_profile` names with
+   `include/vpn/trusttunnel_tls_profiles.h`, the list FreeTunnel turns a file
+   away by and explains a failed connect with. When they differ, change the
+   header to match.
+
 The script fails, too, on a read it cannot place in a table and on a listed key
 it no longer finds. Its comments say why, and what to do about each.
 

@@ -1,10 +1,12 @@
 // cppcheck-suppress-file missingIncludeSystem
 #include "core/DeepLink.h"
 #include "core/ConfigToml.h"
+#include "vpn/trusttunnel_tls_profiles.h"
 
 #include <QCoreApplication>
 
 #include <algorithm>
+#include <string>
 #include <limits>
 
 namespace freetunnel {
@@ -301,6 +303,25 @@ bool applyDeepLinkAuthKeyTlv(const QByteArray &value, DeepLinkConfig &cfg, QStri
     return false;
 }
 
+// The TLS profile (tag 0x10, version 2): one byte, a profile the format defines.
+// Any other is refused, as TrustTunnel's own decoder refuses it: the server may
+// turn away every ClientHello but the one it was set up for, so the link would
+// not be the server's if read as chrome.
+bool applyDeepLinkTlsProfileTlv(const QByteArray &value, DeepLinkConfig &cfg, QString *error)
+{
+    const std::optional<std::string_view> name =
+            value.size() == 1 ? tlsProfileFromByte(static_cast<unsigned char>(value.at(0))) : std::nullopt;
+    if (name) {
+        cfg.tlsProfile = tlsProfileIsExplicit(*name)
+                ? QString::fromLatin1(name->data(), static_cast<qsizetype>(name->size()))
+                : QString();
+        return true;
+    }
+    if (error)
+        *error = QCoreApplication::translate("DeepLink", "malformed tls_profile value");
+    return false;
+}
+
 bool applyDeepLinkTlv(quint64 tag, const QByteArray &value, DeepLinkConfig &cfg,
                       DeepLinkFieldFlags &flags, QString *error)
 {
@@ -323,6 +344,8 @@ bool applyDeepLinkTlv(quint64 tag, const QByteArray &value, DeepLinkConfig &cfg,
         return applyDeepLinkSubscriptionTlv(value, cfg, error);
     if (tag == 0x0F)
         return applyDeepLinkAuthKeyTlv(value, cfg, error);
+    if (tag == 0x10)
+        return applyDeepLinkTlsProfileTlv(value, cfg, error);
     return true;
 }
 
@@ -492,6 +515,11 @@ void writeOptionalDeepLinkMetaTlvs(QByteArray &p, const DeepLinkConfig &cfg)
     // imports (TrustTunnel's decoder refuses it, as parseDeepLink() does).
     if (!cfg.clientRandomAuthKey.isEmpty() && isClientRandomAuthKey(cfg.clientRandomAuthKey))
         writeTlv(p, 0x0F, cfg.clientRandomAuthKey.toLatin1());
+    // After it, as FreeTunnel for Android writes the two; chrome, the default, is
+    // not written, and neither is a name the format has no byte for.
+    if (const std::optional<unsigned char> profile = tlsProfileByte(cfg.tlsProfile.toStdString());
+            profile && tlsProfileIsExplicit(cfg.tlsProfile.toStdString()))
+        writeTlv(p, 0x10, QByteArray(1, static_cast<char>(*profile)));
 }
 
 void writeOptionalDeepLinkTlvs(QByteArray &p, const DeepLinkConfig &cfg)
@@ -563,7 +591,10 @@ QString encodeDeepLink(const DeepLinkConfig &cfg) {
     // Leaving subscriptionUrl out is what keeps that true; a link with an auth key,
     // tag 0x0F, is version 2, where the format defines the tag.
     const bool authKey = !cfg.clientRandomAuthKey.isEmpty() && isClientRandomAuthKey(cfg.clientRandomAuthKey);
-    writeTlv(p, 0x00, varintBytes(authKey ? kDeepLinkWriteVersionWithAuthKey : kDeepLinkWriteVersion));
+    // Tag 0x10 is version 2 as well (writeOptionalDeepLinkMetaTlvs writes it).
+    const std::string profile = cfg.tlsProfile.toStdString();
+    const bool tlsProfile = tlsProfileByte(profile).has_value() && tlsProfileIsExplicit(profile);
+    writeTlv(p, 0x00, varintBytes(authKey || tlsProfile ? kDeepLinkWriteVersionWithAuthKey : kDeepLinkWriteVersion));
     writeTlv(p, 0x01, cfg.hostname.toUtf8());
     for (const QString &addr : cfg.addresses)
         writeTlv(p, 0x02, addr.toUtf8());
@@ -605,6 +636,9 @@ static QString endpointTomlSection(const DeepLinkConfig &cfg)
     // before 1.4.0 and the Android app writes the same (DeepLinkImport.toToml).
     if (!cfg.clientRandomAuthKey.isEmpty())
         t += QStringLiteral("client_random_auth_key = \"%1\"\n").arg(tomlEscape(cfg.clientRandomAuthKey));
+    // The same: only one that is not chrome, as Android's DeepLinkImport.toToml.
+    if (!cfg.tlsProfile.isEmpty())
+        t += QStringLiteral("tls_profile = \"%1\"\n").arg(tomlEscape(cfg.tlsProfile));
     const QString pem = derToPem(cfg.certificate);
     if (!pem.isEmpty())
         t += QStringLiteral("certificate = \"\"\"\n%1\"\"\"\n").arg(pem);
