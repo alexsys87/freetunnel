@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A config sent from a phone is no longer lost when the TV closes the window
+  at that moment.** The phone was told *Sent* before the TV had the config, so
+  closing the receiver right then dropped it without a word. The phone is now
+  told only once the TV has it, and otherwise asked to send it again.
 - **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
   The VPN core matches every name under such a mask, but the Split page
   refused it. A bare `ru` is still refused.

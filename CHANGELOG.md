@@ -9,6 +9,11 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Windows: a launch while FreeTunnel is closing no longer gets lost.** A link
+  or a second start that reached the app as it was quitting was tried once
+  more and then dropped, so neither the old window nor a new one took it. It
+  is now tried again for a few seconds, until the closing app is gone and the
+  new one starts.
 - **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
   The VPN core matches every name under such a mask, but the Split tunnelling
   page refused it. A bare `ru` is still refused.
