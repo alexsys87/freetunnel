@@ -101,26 +101,37 @@ public:
         file.close();
         // Gone with this process however it ends: a crash or a kill skips the
         // destructor, and would leave a daemon behind for good.
-        m_daemon.setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
-        m_daemon.start(daemon, {QStringLiteral("--config-file=") + config, QStringLiteral("--nofork"),
+        m_daemon->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
+        m_daemon->start(daemon, {QStringLiteral("--config-file=") + config, QStringLiteral("--nofork"),
                                 QStringLiteral("--print-address")});
-        if (!m_daemon.waitForStarted(5000))
+        if (!m_daemon->waitForStarted(5000))
             return false;
-        while (!m_daemon.canReadLine() && m_daemon.waitForReadyRead(5000)) {}
-        address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        while (!m_daemon->canReadLine() && m_daemon->waitForReadyRead(5000)) {}
+        address = QString::fromUtf8(m_daemon->readLine()).trimmed();
         return !address.isEmpty();
     }
-    ~PrivateBus()
-    {
-        m_daemon.terminate();
-        m_daemon.waitForFinished(5000);
-    }
+    // The daemon is not stopped here. QDBusConnection::disconnectFromBus() only
+    // hands the connection to Qt's D-Bus thread, which closes it later; a daemon
+    // killed at the end of a test then dropped the socket under that teardown,
+    // and the D-Bus thread crashed in whatever test ran next (a SIGSEGV 3 ms into
+    // theTrayHostIsAskedNotAssumed on CI). So the daemon outlives every connection
+    // to it: it is left running, and goes when this process does (the parent-death
+    // signal above). Its QProcess is not deleted, since that would kill it.
+    ~PrivateBus() = default;
 
     QString address;
 
 private:
     QTemporaryDir m_dir;
-    QProcess m_daemon;
+    // Never deleted, see ~PrivateBus; kept on a list that lives as long as the
+    // process, so that a leak check does not take it for one.
+    static QProcess *keptDaemon()
+    {
+        static auto *daemons = new QList<QProcess *>;
+        daemons->append(new QProcess);
+        return daemons->constLast();
+    }
+    QProcess *m_daemon = keptDaemon();
 };
 
 // What the portal sends when a setting changes on the desktop.
