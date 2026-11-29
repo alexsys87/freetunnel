@@ -167,7 +167,7 @@ index 490774f..49ce24a 100644
          ag::Uint8View tls_client_random_auth_key = ag::U8View{},
 -        ag::tls::TlsClientProfile profile = ag::tls::TlsClientProfile::CHROME);
 +        ag::tls::TlsClientProfile profile = ag::tls::TlsClientProfile::CHROME,
-+        TlsSessionCacheScope session_cache_scope = {});
++        TlsSessionCacheScope session_cache_scope = TlsSessionCacheScope{});
  
  /**
   * Return name of the group function used in key exchange from OpenSSL NID
