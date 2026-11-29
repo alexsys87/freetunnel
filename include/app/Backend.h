@@ -24,6 +24,7 @@ class QHostAddress;
 
 #include "app/LogModel.h"
 #include "core/AppSettings.h"
+#include "core/CredentialStore.h"
 #include "vpn/vpn_helper_client.h"
 
 class QHotkey;
@@ -204,15 +205,21 @@ public:
     Q_INVOKABLE bool confirmDeepLinkImport(const QString &link, bool replaceExisting = false);
     Q_INVOKABLE bool importFile(const QString &path);
     Q_INVOKABLE bool createConfig(const QVariantMap &fields);
-    Q_INVOKABLE QVariantMap configFields(int index) const; // parse a config for editing
+    // Parse a config for editing. With a password the credential store could not
+    // be asked for, only {path, secretError: the message}: the editor shows it and
+    // closes, as a form made without the password would look like a config that has
+    // none.
+    Q_INVOKABLE QVariantMap configFields(int index);
     // Export: a shareable tt:// deep link, or a full .toml written to disk
-    // (both carry the password — pulled from the OS keychain).
-    Q_INVOKABLE QString configDeepLink(int index) const;
+    // (both carry the password — pulled from the OS keychain). Each says why by
+    // errorOccurred() when it fails, so the window shows only what succeeded; and
+    // neither is made at all when the password could not be read.
+    Q_INVOKABLE QString configDeepLink(int index);
     // That link as a QR code, for a phone to scan (the Android app's Scan QR code):
     // {size, modules} as QrMatrix makes them, size 0 when the link is too long for
     // one (a pinned certificate can make it so), and an empty map when there is no
     // link to make (configDeepLink is empty).
-    Q_INVOKABLE QVariantMap configQrCode(int index) const;
+    Q_INVOKABLE QVariantMap configQrCode(int index);
     // A row's config file, and back. An action that outlives its row — a menu, a
     // save dialog, a confirmation — remembers the file: an import prepends to the
     // list and every row below moves.
@@ -221,7 +228,7 @@ public:
     {
         return path.isEmpty() ? -1 : static_cast<int>(m_paths.indexOf(path));
     }
-    Q_INVOKABLE bool exportConfigToml(int index, const QString &fileUrl) const;
+    Q_INVOKABLE bool exportConfigToml(int index, const QString &fileUrl);
 
     QObject *logModel() { return &m_logModel; }
     Q_INVOKABLE void clearLogs();
@@ -409,6 +416,11 @@ signals:
 private:
     QString statusText() const; // human-readable state line (log only; QML reads the bool flags)
     void reportPasswordNotStored(); // a save or import the credential store refused
+    // A password the credential store could not be asked for: a connect, the
+    // editor, a link or an export has stopped for want of it. The message, also
+    // put in the log; and the same, said by errorOccurred().
+    QString noteSecretNotRead();
+    void reportSecretNotRead();
     void resolveSquirrelUpdaterRules(); // rules an earlier version stored for Update.exe
     void reloadConfigs();
     void persistSettings();
@@ -540,8 +552,8 @@ public:
 private:
     std::atomic<QThread *> m_lastTomlBuildThread{nullptr};
 #endif
-    void onConnectTomlReady(quint64 generation, const QString &toml);
-    void failConnectNoPassword();
+    void onConnectTomlReady(quint64 generation, const freetunnel::ConnectConfig &config);
+    void failConnectWithoutPassword(freetunnel::ConnectConfig::Problem problem);
 
     VpnHelperClient m_client;
     AppSettings m_settings;

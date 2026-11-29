@@ -389,7 +389,7 @@ void Backend::reloadConfigs() {
     emit configsChanged();
 }
 
-// toggle / shouldSkipConnectAttempt / logConnectAttempt / failConnectNoPassword /
+// toggle / shouldSkipConnectAttempt / logConnectAttempt / failConnectWithoutPassword /
 // connectVpn / startConnectAttempt / buildConnectTomlAsync / onConnectTomlReady /
 // disconnectVpn live in BackendConnect.cpp.
 
@@ -471,6 +471,24 @@ void Backend::reportPasswordNotStored()
     recheckCredentialStorage();
     emit errorOccurred(freetunnel::backend_config::passwordNotStoredMessage(
             !m_credentialStoreMissing.value_or(false)));
+}
+
+// The password could not be read from the credential store. Asked again first, as
+// above, so that the wording and the banner match what the store is now. The line
+// in the log is the message the user is shown, since the detail (an OSStatus, a
+// Win32 code, a GError) is the credential store's own, and logged there.
+QString Backend::noteSecretNotRead()
+{
+    recheckCredentialStorage();
+    const QString message = freetunnel::backend_config::passwordNotReadMessage(
+            !m_credentialStoreMissing.value_or(false));
+    appendLog(QStringLiteral("WARN"), message);
+    return message;
+}
+
+void Backend::reportSecretNotRead()
+{
+    emit errorOccurred(noteSecretNotRead());
 }
 
 void Backend::retranslate()

@@ -22,6 +22,8 @@ bool saveConfigWithPassword(const QString &target, const QByteArray &body, const
 // store refused it. Worded for the store this platform has; on Linux, for whether
 // a keyring is there at all (@p storeIsThere) or is there and refused.
 QString passwordNotStoredMessage(bool storeIsThere);
+// The same, for a password the credential store could not be asked for.
+QString passwordNotReadMessage(bool storeIsThere);
 void updateStoredConfigList(QStringList &stored, const QString &oldPath, const QString &target);
 // *errOut: "read"|"invalid"|"authkey" (a client_random_auth_key that is not whole bytes of hex, see isClientRandomAuthKey)|
 // "certificate" (an [endpoint] certificate with no certificate in it, see certificatesOnly)|

@@ -106,7 +106,10 @@ bool storeConfigPassword(const QString &target, const QString &password)
     // proves nothing: a store that rejected the write would look like success and
     // the config would be committed with a stale credential, failing to connect
     // with no indication why.
-    return freetunnel::CredentialStore::loadPassword(key) == password;
+    // Found with that value, and nothing else: a store that cannot be read back
+    // has not shown that it took the password.
+    const freetunnel::StoredSecret back = freetunnel::CredentialStore::lookup(key);
+    return back.found() && back.value == password;
 }
 
 bool saveConfigWithPassword(const QString &target, const QByteArray &body, const QString &password,
@@ -173,6 +176,33 @@ QString passwordNotStoredMessage(bool storeIsThere)
     }
     return QCoreApplication::translate("Backend", "Could not store the VPN password securely. Install "
                                                   "gnome-keyring or KWallet, then try again.");
+#endif
+}
+
+QString passwordNotReadMessage(bool storeIsThere)
+{
+    // The same cases as passwordNotStoredMessage(), for a read. A store that is
+    // there and could not be read from was locked (Linux), asked the user and was
+    // refused (macOS), or was not reachable (Windows).
+#if defined(Q_OS_MACOS)
+    Q_UNUSED(storeIsThere);
+    return QCoreApplication::translate("Backend",
+                                       "Could not read the VPN password from the Keychain. If macOS "
+                                       "asked for access to the Keychain, allow it and try again.");
+#elif defined(Q_OS_WIN)
+    Q_UNUSED(storeIsThere);
+    return QCoreApplication::translate("Backend",
+                                       "Could not read the VPN password from Windows Credential "
+                                       "Manager. Try again.");
+#else
+    if (storeIsThere) {
+        return QCoreApplication::translate("Backend",
+                                           "Could not read the VPN password from your keyring. If it "
+                                           "asked to be unlocked, unlock it and try again.");
+    }
+    return QCoreApplication::translate("Backend",
+                                       "Could not read the VPN password: secure credential storage is "
+                                       "unavailable. Install gnome-keyring or KWallet, then try again.");
 #endif
 }
 

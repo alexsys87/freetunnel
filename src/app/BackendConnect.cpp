@@ -45,7 +45,7 @@ void Backend::logConnectAttempt()
                            h3 ? QStringLiteral("UDP/QUIC") : QStringLiteral("TCP")));
 }
 
-void Backend::failConnectNoPassword()
+void Backend::failConnectWithoutPassword(freetunnel::ConnectConfig::Problem problem)
 {
     m_connecting = false;
     // Nothing further will report Connected or Error for this attempt, so
@@ -55,7 +55,14 @@ void Backend::failConnectNoPassword()
     // happened to succeed.
     m_reapplying = false;
     emit stateChanged();
-    emit errorOccurred(tr("Config has no password — edit it and try again"));
+    if (problem == freetunnel::ConnectConfig::Problem::NoPassword) {
+        emit errorOccurred(tr("Config has no password — edit it and try again"));
+    } else {
+        // The credential store could not be asked: not the same as a config with
+        // no password, and editing the config would not help. A locked keyring,
+        // or a Keychain prompt that was dismissed, is what to see to.
+        reportSecretNotRead();
+    }
     // Nor would anything apply a subscription's update held for the attempt.
     flushHeldSubscriptionUpdates();
 }
@@ -115,7 +122,7 @@ void Backend::buildConnectTomlAsync()
     // Carried out of the worker by value rather than written into a member: the
     // worker thread must touch no part of Backend, or "nothing destroys it
     // underneath itself" stops being true in the other direction.
-    auto toml = std::make_shared<QString>();
+    auto config = std::make_shared<freetunnel::ConnectConfig>();
     auto builtOn = std::make_shared<QThread *>(nullptr);
     // Qt::DirectConnection is what makes this actually asynchronous, and it is not
     // decoration. A QThread OBJECT lives in the thread that created it — here the
@@ -126,9 +133,9 @@ void Backend::buildConnectTomlAsync()
     // the body in the emitting thread, which for started() is the worker.
     QObject::connect(
             watcher, &QThread::started, watcher,
-            [watcher, toml, builtOn, path, level]() {
+            [watcher, config, builtOn, path, level]() {
                 *builtOn = QThread::currentThread();
-                *toml = freetunnel::buildConnectConfigToml(path, level);
+                *config = freetunnel::buildConnectConfig(path, level);
                 watcher->quit();
             },
             Qt::DirectConnection);
@@ -141,25 +148,25 @@ void Backend::buildConnectTomlAsync()
     // die between the check and the use. And `this` lives in the GUI thread, so
     // the default connection type delivers queued — finished() is emitted in the
     // worker, the body runs on ours.
-    QObject::connect(watcher, &QThread::finished, this, [this, generation, toml, builtOn]() {
+    QObject::connect(watcher, &QThread::finished, this, [this, generation, config, builtOn]() {
 #ifdef FT_ENABLE_TEST_HOOKS
         m_lastTomlBuildThread.store(*builtOn);
 #endif
-        onConnectTomlReady(generation, *toml);
+        onConnectTomlReady(generation, *config);
     });
     QObject::connect(watcher, &QThread::finished, watcher, &QObject::deleteLater);
     watcher->start();
 }
 
-void Backend::onConnectTomlReady(quint64 generation, const QString &toml)
+void Backend::onConnectTomlReady(quint64 generation, const freetunnel::ConnectConfig &config)
 {
     // Superseded by a disconnect, a config switch or a newer attempt while the
     // credential store had us waiting.
     if (generation != m_connectGen)
         return;
     m_awaitingToml = false;
-    if (toml.isEmpty()) {
-        failConnectNoPassword();
+    if (config.problem != freetunnel::ConnectConfig::Problem::None) {
+        failConnectWithoutPassword(config.problem);
         return;
     }
     // From here a switch is an ordinary connect attempt: what the helper reports
@@ -169,7 +176,7 @@ void Backend::onConnectTomlReady(quint64 generation, const QString &toml)
     // config pick a silent no-op.
     m_reapplying = false;
     m_inConnect = true;
-    m_client.loadConfigFromToml(toml);
+    m_client.loadConfigFromToml(config.toml);
     applySplitRules(); // push domain-bypass rules to the core before connecting
     m_client.setKillSwitch(m_settings.killswitch_enabled);
     m_client.setKillSwitchPortsFromConfig(m_settings.killswitch_ports_from_config);

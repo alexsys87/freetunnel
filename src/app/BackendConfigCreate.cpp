@@ -26,6 +26,10 @@ struct EditSnapshot {
     QString password;
     QString profile;
     bool active = false;
+    // The store could not be asked for the password the edited config has. It is
+    // what a failed save puts back and a rename carries to the new name, so a save
+    // made without it could delete a password it never read.
+    bool passwordUnreadable = false;
 };
 
 EditSnapshot snapshotForEdit(int editIndex, const QStringList &paths, const AppSettings &settings)
@@ -38,8 +42,11 @@ EditSnapshot snapshotForEdit(int editIndex, const QStringList &paths, const AppS
     QFile of(snap.oldPath);
     if (of.open(QIODevice::ReadOnly | QIODevice::Text))
         snap.content = QString::fromUtf8(of.readAll());
-    snap.password = freetunnel::CredentialStore::loadPassword(
+    // The store's own value, not the file's: it is what a failed save puts back.
+    const freetunnel::StoredSecret stored = freetunnel::CredentialStore::lookup(
             freetunnel::CredentialStore::keyForConfigPath(snap.oldPath));
+    snap.password = stored.value;
+    snap.passwordUnreadable = stored.failed();
     snap.profile = settings.config_profiles.value(snap.oldPath);
     if (snap.profile.isEmpty() || !settings.profiles.contains(snap.profile))
         snap.profile = QStringLiteral("Default");
@@ -295,6 +302,11 @@ bool Backend::createConfig(const QVariantMap &f)
         return false;
     const int editIndex = *resolvedIndex;
     const EditSnapshot edit = snapshotForEdit(editIndex, m_paths, m_settings);
+    if (edit.passwordUnreadable) {
+        // Before anything is written, deleted or moved.
+        reportSecretNotRead();
+        return false;
+    }
     const QString &oldPath = edit.oldPath;
     if (nameTooLongForANewFile(parsed.safeName, oldPath)) {
         emitCreateConfigError(QStringLiteral("name_too_long"));
