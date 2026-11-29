@@ -9,6 +9,14 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **A new config's certificate is always checked.** The VPN core kept one
+  cache of TLS sessions for every server of the same name, and a resumed
+  session skips the certificate check. So after a config's certificate was
+  changed, or another config for the same server name was used, the first
+  handshake could resume a session of the old one, and the new certificate
+  pin was not checked. Each connect now starts its own cache, keyed by the
+  server's address too; reconnecting within the same session can still
+  resume. On Windows, macOS and Linux.
 - **Sites that go around the VPN keep working while it reconnects.** With the
   kill switch on, every DNS query was dropped while FreeTunnel reconnected to
   the server, the ones for sites routed around the VPN too, so those stopped

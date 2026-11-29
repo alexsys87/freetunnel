@@ -663,16 +663,20 @@ jobs:
         run: cmake --build build --target FreeTunnel --config RelWithDebInfo -j 4
 
       # The core's own tests of what vendor/trusttunnel/ changes in its domain
-      # filter and DNS routing, built from the same patched tree as the app.
+      # filter, DNS routing, TLS session cache and recovery, built from the same
+      # patched tree as the app.
       # Nothing else runs them. The DNS routing suites are the ones that need no
       # network beyond the mock servers they start themselves.
-      - name: Verify core domain and DNS routing (Linux)
+      - name: Verify core routing and TLS sessions (Linux)
         if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'linux'
         shell: bash
         run: |
           set -eux
-          cmake --build build --target test_domain_filter test_dns_routing -j 4
+          cmake --build build --target test_domain_filter test_dns_routing test_tls_session_scope \
+            test_vpn_manager_fsm_recovery -j 4
           timeout 120 build/core/test_domain_filter
+          timeout 60 build/net/test_tls_session_scope
+          timeout 180 build/core/test_vpn_manager_fsm_recovery
           timeout 180 build/core/test_dns_routing \
             --gtest_filter='*FreeTunnel*:*DnsRoutingCustomAction*:*NoProxy*:*NotConnectedNoKillSwitch*:*AppInitiatedDnsRouting*'
 
