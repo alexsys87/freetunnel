@@ -9,6 +9,14 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Sites that go around the VPN keep working while it reconnects.** With the
+  kill switch on, every DNS query was dropped while FreeTunnel reconnected to
+  the server, the ones for sites routed around the VPN too, so those stopped
+  opening although their traffic was allowed. And the moment the server
+  connection dropped, every application's DNS connection was closed, losing
+  the answers on their way. Now names routed around the VPN are still looked
+  up directly, on the connections they were asked on; names routed through it
+  wait for the VPN, as before. On Windows, macOS and Linux.
 - **Domain rules hold whatever the letter case.** The VPN core compared names
   exactly, so a name looked up as `Example.COM`, or as `example.com.` with the
   root's dot (resolvers do both, some on purpose), did not match the rule for
