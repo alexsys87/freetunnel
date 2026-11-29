@@ -111,6 +111,32 @@ When no Secret Service is available (no GNOME Keyring or KWallet bridge):
   (0600) file, `instance-auth`, until a start finds a store to keep it in.
 - The app deletes that file when it quits.
 
+### A store that cannot be read
+
+Asking the store for an entry has three answers: it is there, it is not, and the
+store could not be asked (a locked keyring, a Keychain prompt that was denied or
+closed, Credential Manager failing, no Secret Service running). The third is
+never read as the second, because a config would then go on as one without a
+password:
+
+- A **connect** stops and says the password could not be read, not that the
+  config has none. The helper is never given a config without its password.
+- The **editor** does not open that config, and a save made from a form opened
+  before is refused before anything is written, deleted or moved.
+- A **share link**, its **QR code** or an **export** is not made at all.
+- A **subscription** refresh is tried again later, and writes nothing.
+- A config whose password is in its own file is used as it is, and the store
+  is not asked.
+- The single-instance token is the exception: it falls back to its owner-only
+  file, so a second launch still finds the first.
+
+On Linux, a locked item is told apart from a missing one by a search that
+cannot raise an unlock prompt (libsecret 0.19 or later).
+
+Every such failure is logged under the `freetunnel.credentialstore` category
+with what the OS said, the kind of entry and the config's file name, never a
+value.
+
 ### Password files from older builds
 
 - Older builds wrote password files (0600, under `credentials/`).

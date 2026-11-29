@@ -85,13 +85,19 @@ private slots:
     void aRefusedPasswordIsExplainedForThisPlatform();
     void aPasswordTheStoreRefusesIsExplainedInItsTerms();
     void aRefusedPasswordSaysWhatToDoAboutTheKeyring();
+    void theEditorIsNotOpenedOnAPasswordTheStoreCannotRead();
+    void anEditSavedWhileThePasswordCannotBeReadChangesNothing();
+    void aReadBackThatCannotBeAnsweredIsNotAConfirmation();
+    void aShareLinkIsNotMadeWhenThePasswordCannotBeRead();
+    void anExportIsNotWrittenWhenThePasswordCannotBeRead();
+    void aPasswordInTheFileNeedsNoStore();
 
 private:
     // A complete, valid create form; individual cases override what they exercise.
     static QVariantMap form(const QString &name, const QString &password);
     // The form as the editor sends it back for row `index`: every field it was
     // opened with, plus which config it is saving.
-    static QVariantMap editorForm(const Backend &backend, int index);
+    static QVariantMap editorForm(Backend &backend, int index);
     static QString readAll(const QString &path);
     QString pathFor(const Backend &backend, int index) const;
     static void assertOwnerOnly(const QString &path);
@@ -152,7 +158,7 @@ QVariantMap TestBackendConfig::form(const QString &name, const QString &password
     return f;
 }
 
-QVariantMap TestBackendConfig::editorForm(const Backend &backend, int index)
+QVariantMap TestBackendConfig::editorForm(Backend &backend, int index)
 {
     QVariantMap f = backend.configFields(index);
     f[QStringLiteral("editIndex")] = index;
@@ -1583,6 +1589,193 @@ void TestBackendConfig::aRefusedPasswordSaysWhatToDoAboutTheKeyring()
 #endif
         }
     }
+}
+
+// The password the credential store could not be read for, as the user is told it:
+// one of the two Linux wordings, whichever the store's state says.
+static bool isPasswordNotRead(const QString &said)
+{
+    return said == freetunnel::backend_config::passwordNotReadMessage(true)
+            || said == freetunnel::backend_config::passwordNotReadMessage(false);
+}
+
+// The editor opens a config on what the file and the store hold. A form made when
+// the store could not be asked for the password would look like a config that has
+// none. So there is no form: the path, and why. (The window shows the toast and
+// closes.)
+void TestBackendConfig::theEditorIsNotOpenedOnAPasswordTheStoreCannotRead()
+{
+    using freetunnel::CredentialStore;
+    Backend backend;
+    QVERIFY(backend.createConfig(form(QStringLiteral("Alpha"), QStringLiteral("hunter2"))));
+    const QString path = pathFor(backend, 0);
+    const auto reset = qScopeGuard([] { CredentialStore::setReadFailureForTest({}); });
+
+    QSignalSpy toasts(&backend, &Backend::errorOccurred);
+    CredentialStore::setReadFailureForTest(
+            [key = CredentialStore::keyForConfigPath(path)](const QString &k) { return k == key; });
+    QVariantMap opened = backend.configFields(0);
+    // The editor's own toast says it; a second one from here would overwrite it.
+    QCOMPARE(toasts.count(), 0);
+    QCOMPARE(opened.keys(), (QStringList{QStringLiteral("path"), QStringLiteral("secretError")}));
+    QCOMPARE(opened.value(QStringLiteral("path")).toString(), path);
+    const QString said = opened.value(QStringLiteral("secretError")).toString();
+    QVERIFY2(isPasswordNotRead(said), qPrintable(said));
+    QVERIFY2(backend.logText().contains(said), "the log does not say why the editor did not open");
+
+    // Readable again, the same config opens whole.
+    CredentialStore::setReadFailureForTest({});
+    opened = backend.configFields(0);
+    QVERIFY(!opened.contains(QStringLiteral("secretError")));
+    QCOMPARE(opened.value(QStringLiteral("password")).toString(), QStringLiteral("hunter2"));
+}
+
+// A form made before the store went away is saved after: nothing is written,
+// deleted or moved, because the password a failed save puts back and a rename
+// carries over is the one the save could not read.
+void TestBackendConfig::anEditSavedWhileThePasswordCannotBeReadChangesNothing()
+{
+    using freetunnel::CredentialStore;
+    Backend backend;
+    QVERIFY(backend.createConfig(form(QStringLiteral("Alpha"), QStringLiteral("hunter2"))));
+    const QString path = pathFor(backend, 0);
+    const QString passwordEntry = CredentialStore::keyForConfigPath(path);
+    const QString before = readAll(path);
+    const auto reset = qScopeGuard([] { CredentialStore::setReadFailureForTest({}); });
+
+    for (const bool rename : {false, true}) {
+        QVariantMap edit = editorForm(backend, 0);
+        edit[QStringLiteral("username")] = QStringLiteral("bob");
+        edit[QStringLiteral("password")] = QStringLiteral("new-pass");
+        if (rename)
+            edit[QStringLiteral("name")] = QStringLiteral("Renamed");
+        CredentialStore::setReadFailureForTest([passwordEntry](const QString &k) { return k == passwordEntry; });
+        QSignalSpy errors(&backend, &Backend::errorOccurred);
+        QVERIFY(!backend.createConfig(edit));
+        CredentialStore::setReadFailureForTest({});
+
+        QCOMPARE(errors.count(), 1);
+        QVERIFY2(isPasswordNotRead(errors.at(0).at(0).toString()), qPrintable(errors.at(0).at(0).toString()));
+        QCOMPARE(readAll(path), before);
+        QCOMPARE(backend.configs(), QStringList{QStringLiteral("Alpha")});
+        QCOMPARE(CredentialStore::lookup(passwordEntry).value, QStringLiteral("hunter2"));
+        // Nothing under the new name either: no file, and no entry left there.
+        const QString renamed = QFileInfo(path).dir().filePath(QStringLiteral("Renamed.toml"));
+        QVERIFY(!QFileInfo::exists(renamed));
+        QVERIFY(CredentialStore::lookup(CredentialStore::keyForConfigPath(renamed)).notFound());
+    }
+}
+
+// The read-back that decides whether a save took: a value that could not be read
+// back is not a value that was stored.
+void TestBackendConfig::aReadBackThatCannotBeAnsweredIsNotAConfirmation()
+{
+    using freetunnel::CredentialStore;
+    using freetunnel::backend_config::storeConfigPassword;
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    const QString target = QDir(dir).filePath(QStringLiteral("readback.toml"));
+    const QString passwordEntry = CredentialStore::keyForConfigPath(target);
+    const auto cleanUp = qScopeGuard([&] {
+        CredentialStore::setReadFailureForTest({});
+        CredentialStore::deletePassword(passwordEntry);
+    });
+
+    QVERIFY(storeConfigPassword(target, QStringLiteral("pw")));
+    CredentialStore::setReadFailureForTest([&](const QString &k) { return k == passwordEntry; });
+    QVERIFY2(!storeConfigPassword(target, QStringLiteral("pw2")), "an unreadable entry confirmed the password");
+    CredentialStore::setReadFailureForTest({});
+    QVERIFY(storeConfigPassword(target, QStringLiteral("pw3")));
+}
+
+// A link made when the store could not be asked for the password came out without
+// it: it looks like the config's link, imports fine, and cannot connect. So there
+// is no link, nor a QR code of one, and the user is told why, once.
+void TestBackendConfig::aShareLinkIsNotMadeWhenThePasswordCannotBeRead()
+{
+    using freetunnel::CredentialStore;
+    Backend backend;
+    QVERIFY(backend.createConfig(form(QStringLiteral("Alpha"), QStringLiteral("hunter2"))));
+    const QString path = pathFor(backend, 0);
+    const auto reset = qScopeGuard([] { CredentialStore::setReadFailureForTest({}); });
+    QSignalSpy errors(&backend, &Backend::errorOccurred);
+
+    CredentialStore::setReadFailureForTest(
+            [key = CredentialStore::keyForConfigPath(path)](const QString &k) { return k == key; });
+    QVERIFY2(backend.configDeepLink(0).isEmpty(), "a link without the password was made");
+    QCOMPARE(errors.count(), 1);
+    const QString said = errors.takeFirst().at(0).toString();
+    QVERIFY2(isPasswordNotRead(said), qPrintable(said));
+    QVERIFY(backend.logText().contains(said));
+    QVERIFY2(backend.configQrCode(0).isEmpty(), "a QR code without the password was made");
+    QCOMPARE(errors.count(), 1);
+    QVERIFY(isPasswordNotRead(errors.takeFirst().at(0).toString()));
+
+    // Readable again, the link carries the password, and nothing is said.
+    CredentialStore::setReadFailureForTest({});
+    QString err;
+    const auto dl = freetunnel::parseDeepLink(backend.configDeepLink(0), &err);
+    QVERIFY2(dl.has_value(), qPrintable(err));
+    QCOMPARE(dl->password, QStringLiteral("hunter2"));
+    QCOMPARE(errors.count(), 0);
+
+    // A row that is not there: the backend says so itself, as the page no longer does.
+    QVERIFY(backend.configDeepLink(7).isEmpty());
+    QCOMPARE(errors.count(), 1);
+    QCOMPARE(errors.takeFirst().at(0).toString(), Backend::tr("Couldn’t build deep-link"));
+}
+
+// The same for the .toml export: no file is written without the password.
+void TestBackendConfig::anExportIsNotWrittenWhenThePasswordCannotBeRead()
+{
+    using freetunnel::CredentialStore;
+    Backend backend;
+    QVERIFY(backend.createConfig(form(QStringLiteral("Alpha"), QStringLiteral("hunter2"))));
+    const QString path = pathFor(backend, 0);
+    const auto reset = qScopeGuard([] { CredentialStore::setReadFailureForTest({}); });
+    QSignalSpy errors(&backend, &Backend::errorOccurred);
+    const QString dest = QDir(m_home.path()).filePath(QStringLiteral("export-locked.toml"));
+
+    CredentialStore::setReadFailureForTest(
+            [key = CredentialStore::keyForConfigPath(path)](const QString &k) { return k == key; });
+    QVERIFY(!backend.exportConfigToml(0, dest));
+    QVERIFY2(!QFileInfo::exists(dest), "an export without the password was written");
+    QCOMPARE(errors.count(), 1);
+    QVERIFY(isPasswordNotRead(errors.takeFirst().at(0).toString()));
+
+    CredentialStore::setReadFailureForTest({});
+    QVERIFY(backend.exportConfigToml(0, dest));
+    QCOMPARE(freetunnel::parseConfigToml(readAll(dest)).password, QStringLiteral("hunter2"));
+    QCOMPARE(errors.count(), 0);
+
+    // An export that cannot be written says so itself.
+    QVERIFY(!backend.exportConfigToml(0, QString()));
+    QCOMPARE(errors.count(), 1);
+    QCOMPARE(errors.takeFirst().at(0).toString(), Backend::tr("Export failed"));
+}
+
+// A password in the config's own file is used as it is, and the store is not
+// asked: a config on a machine with no keyring still opens, shares and exports,
+// whatever the store would say.
+void TestBackendConfig::aPasswordInTheFileNeedsNoStore()
+{
+    using freetunnel::CredentialStore;
+    Backend backend;
+    QVERIFY(backend.createConfig(form(QStringLiteral("Alpha"), QStringLiteral("hunter2"))));
+    const QString path = pathFor(backend, 0);
+    const auto reset = qScopeGuard([] { CredentialStore::setReadFailureForTest({}); });
+    CredentialStore::deletePassword(CredentialStore::keyForConfigPath(path));
+    freetunnel::ConfigToml c = freetunnel::parseConfigToml(readAll(path));
+    c.password = QStringLiteral("in-the-file");
+    QVERIFY(freetunnel::backend_config::writeConfigFile(path, freetunnel::buildConfigToml(c).toUtf8()));
+    CredentialStore::setReadFailureForTest([](const QString &) { return true; });
+    QSignalSpy errors(&backend, &Backend::errorOccurred);
+
+    QCOMPARE(backend.configFields(0).value(QStringLiteral("password")).toString(), QStringLiteral("in-the-file"));
+    QString err;
+    const auto dl = freetunnel::parseDeepLink(backend.configDeepLink(0), &err);
+    QVERIFY2(dl.has_value(), qPrintable(err));
+    QCOMPARE(dl->password, QStringLiteral("in-the-file"));
+    QCOMPARE(errors.count(), 0);
 }
 
 #include "test_backend_config.moc"

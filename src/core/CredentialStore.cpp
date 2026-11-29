@@ -41,6 +41,8 @@
 
 namespace freetunnel {
 
+Q_LOGGING_CATEGORY(lcCredentialStore, "freetunnel.credentialstore")
+
 QString credentialServiceName()
 {
 #if defined(FT_ENABLE_TEST_HOOKS)
@@ -109,7 +111,22 @@ bool macStorePassword(CFStringRef account, CFDataRef secret)
     return st == errSecSuccess;
 }
 
-QString macLoadPassword(CFStringRef account)
+// What the Security framework said, for the log: the status and its own words.
+QString macStatusText(OSStatus st)
+{
+    CFStringRef words = SecCopyErrorMessageString(st, nullptr);
+    const QString text = words ? QString::fromCFString(words) : QString();
+    if (words)
+        CFRelease(words);
+    return QStringLiteral("OSStatus %1 (%2)").arg(st).arg(text);
+}
+
+// errSecItemNotFound is the one status that means the Keychain was asked and
+// holds nothing. A locked Keychain (errSecInteractionNotAllowed), a prompt the
+// user denied or closed (errSecAuthFailed, errSecUserCanceled), no Keychain to
+// ask (errSecNotAvailable, errSecNoSuchKeychain) and the rest are failures to ask:
+// the item may be there.
+StoredSecret macLookup(CFStringRef account)
 {
     CFDictionaryRef base = macLookupQuery(account);
     CFMutableDictionaryRef query =
@@ -121,13 +138,25 @@ QString macLoadPassword(CFStringRef account)
     CFDataRef data = nullptr;
     const OSStatus st = SecItemCopyMatching(query, reinterpret_cast<CFTypeRef *>(&data));
     CFRelease(query);
-    if (st != errSecSuccess || !data)
-        return QString();
+
+    StoredSecret out;
+    if (st == errSecItemNotFound) {
+        out.status = SecretStatus::NotFound;
+        return out;
+    }
+    if (st != errSecSuccess || !data) {
+        out.status = SecretStatus::Error;
+        out.detail = st == errSecSuccess ? QStringLiteral("success, but no data came with it")
+                                         : macStatusText(st);
+        if (data)
+            CFRelease(data);
+        return out;
+    }
 
     const auto *bytes = CFDataGetBytePtr(data);
     const CFIndex len = CFDataGetLength(data);
-    const QString out = QString::fromUtf8(reinterpret_cast<const char *>(bytes),
-                                          static_cast<int>(len));
+    out.status = SecretStatus::Found;
+    out.value = QString::fromUtf8(reinterpret_cast<const char *>(bytes), static_cast<int>(len));
     CFRelease(data);
     return out;
 }
@@ -213,12 +242,21 @@ bool storePasswordFile(const QString &key, const QString &password)
 }
 #endif
 
-QString loadPasswordFile(const QString &key)
+// The file older builds kept a password in. A file is read, not asked: it holds
+// the entry or it does not, and one that cannot be opened is not a source of
+// anything either.
+StoredSecret legacyFileLookup(const QString &key)
 {
+    StoredSecret out;
     QFile f(filePathForKey(key));
     if (!f.open(QIODevice::ReadOnly))
-        return QString();
-    return QString::fromUtf8(f.readAll());
+        return out;
+    const QString value = QString::fromUtf8(f.readAll());
+    if (value.isEmpty())
+        return out;
+    out.status = SecretStatus::Found;
+    out.value = value;
+    return out;
 }
 
 bool deletePasswordFile(const QString &key)
@@ -252,19 +290,103 @@ bool secretServiceStore(const QString &key, const QString &password)
     return p.waitForFinished(5000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
 }
 
-QString secretServiceLookup(const QString &key, bool *ok)
+// The first line secret-tool said on stderr, which is the only place it says why.
+QString firstStderrLine(QProcess &p)
 {
-    *ok = false;
+    const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    return err.section(QLatin1Char('\n'), 0, 0).trimmed();
+}
+
+// secret-tool's answer, or nothing when there is no secret-tool to ask. Its exit
+// code 1 is both "no such item" and "could not ask". With no session bus it says
+// why on stderr first, and an item that is not there prints nothing, which is how
+// secretServiceAvailable() tells them apart too. A locked keyring is the third
+// thing, and not told apart: when the unlock prompt is dismissed, secret-tool gets
+// no password and no error, and exits 1 without a word, as for an item that is not
+// there; killed while the prompt is still up, it is "did not answer in time". So a
+// silent exit 1 is not proof that nothing is stored, and secretToolSearch() asks
+// the question this one cannot.
+// Not started, timed out, crashed, or any other exit: could not ask.
+std::optional<StoredSecret> secretToolLookup(const QString &key)
+{
     const QString tool = secretToolPath();
     if (tool.isEmpty())
-        return QString();
+        return std::nullopt;
+    StoredSecret out;
+    out.status = SecretStatus::Error;
     QProcess p;
     p.start(tool, {QStringLiteral("lookup"), QStringLiteral("service"),
                    credentialServiceName(), QStringLiteral("account"), key});
-    if (!p.waitForFinished(5000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
-        return QString();
-    *ok = true;
-    return QString::fromUtf8(p.readAllStandardOutput()); // secret-tool emits no trailing newline
+    if (!p.waitForStarted(3000)) {
+        out.detail = QStringLiteral("secret-tool did not start");
+        return out;
+    }
+    if (!p.waitForFinished(5000)) {
+        p.kill();
+        p.waitForFinished(1000);
+        out.detail = QStringLiteral("secret-tool did not answer in time");
+        return out;
+    }
+    if (p.exitStatus() != QProcess::NormalExit) {
+        out.detail = QStringLiteral("secret-tool crashed");
+        return out;
+    }
+    if (p.exitCode() == 0) {
+        out.status = SecretStatus::Found;
+        out.value = QString::fromUtf8(p.readAllStandardOutput()); // secret-tool emits no trailing newline
+        return out;
+    }
+    const QString why = firstStderrLine(p);
+    if (p.exitCode() == 1 && why.isEmpty()) {
+        out.status = SecretStatus::NotFound;
+        return out;
+    }
+    out.detail = QStringLiteral("secret-tool exit %1: %2").arg(p.exitCode()).arg(why);
+    return out;
+}
+
+// Whether secret-tool can list an item stored for this entry: `search --all`, which
+// without --unlock cannot raise a prompt and so names a locked item too (it prints
+// the item, and says on stderr that it cannot get the secret). Used where libsecret
+// cannot do the same search itself: a build without libsecret, or with one before
+// 0.19. Exit 0 with nothing printed is "no such item", as `lookup`'s exit 1 is, and
+// output is an item. Anything else, such as a secret-tool before `search`, a
+// timeout or a crash, is no answer: empty. What it prints holds the secret of an
+// item that is not locked; it is looked at for being there and never kept or logged.
+std::optional<StoredSecret> secretToolSearch(const QString &key)
+{
+    const QString tool = secretToolPath();
+    if (tool.isEmpty())
+        return std::nullopt;
+    QProcess p;
+    p.start(tool, {QStringLiteral("search"), QStringLiteral("--all"), QStringLiteral("service"),
+                   credentialServiceName(), QStringLiteral("account"), key});
+    if (!p.waitForStarted(3000))
+        return std::nullopt;
+    if (!p.waitForFinished(5000)) {
+        p.kill();
+        p.waitForFinished(1000);
+        return std::nullopt;
+    }
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
+        return std::nullopt;
+    StoredSecret out; // NotFound
+    if (!p.readAllStandardOutput().trimmed().isEmpty()) {
+        out.status = SecretStatus::Error;
+        out.detail = QStringLiteral("secret-tool lists an item for this entry that its lookup did not return");
+    }
+    return out;
+}
+
+// LinuxLookupSources::secretToolItems: libsecret's search where there is one,
+// secret-tool's otherwise.
+std::optional<StoredSecret> secretToolItemsLookup(const QString &key)
+{
+#if defined(FT_HAVE_LIBSECRET)
+    if (const std::optional<StoredSecret> viaLibsecret = libsecretToolItemsLookup(key))
+        return viaLibsecret;
+#endif
+    return secretToolSearch(key);
 }
 
 bool secretServiceClear(const QString &key)
@@ -303,36 +425,61 @@ bool secretServiceAvailable()
     return p.readAllStandardError().trimmed().isEmpty();
 }
 
-static QString migrateLegacyFilePassword(const QString &key, const QString &fromFile)
+// Moves a password the legacy file holds into the OS store, and the file with it.
+// False when it did not move: there is no store to take it, or the store refused.
+static bool migrateLegacyFilePassword(const QString &key, const QString &fromFile)
 {
     if (fromFile.isEmpty() || !CredentialStore::secureStorageAvailable())
-        return fromFile;
+        return false;
 #if defined(FT_HAVE_LIBSECRET)
     if (libsecretStore(key, fromFile)) {
         deletePasswordFile(key);
-        return fromFile;
+        return true;
     }
 #endif
     if (secretServiceStore(key, fromFile)) {
         deletePasswordFile(key);
-        return fromFile;
+        return true;
     }
-    return fromFile;
+    return false;
 }
 
-static QString loadPasswordLinux(const QString &key)
+static StoredSecret lookupLinux(const QString &key)
 {
-    bool ok = false;
-#if defined(FT_HAVE_LIBSECRET)
-    const QString fromLibsecret = libsecretLookup(key, &ok);
-    if (ok && !fromLibsecret.isEmpty())
-        return fromLibsecret;
-    ok = false;
+    LinuxLookupSources sources;
+#if defined(FT_ALLOW_INSECURE_CREDENTIAL_FALLBACK)
+    sources.insecureFallbackBuild = true;
 #endif
-    const QString fromService = secretServiceLookup(key, &ok);
-    if (ok && !fromService.isEmpty())
-        return fromService;
-    return migrateLegacyFilePassword(key, loadPasswordFile(key));
+#if defined(FT_HAVE_LIBSECRET)
+    sources.libsecret = libsecretLookup(key);
+#endif
+    // Each is asked only when what came before did not have the value. secret-tool
+    // stays a second source beside libsecret for the items it stored itself, which
+    // libsecret's schema does not match.
+    bool inOsStore = sources.libsecret && sources.libsecret->found();
+    if (!inOsStore) {
+        sources.secretTool = secretToolLookup(key);
+        inOsStore = sources.secretTool && sources.secretTool->found();
+    }
+    // Neither returned it. A locked item whose prompt was dismissed is not
+    // returned by either, and secret-tool's silence is the same as for an item
+    // that is not there; so, unless the answer is an error already, ask whether
+    // an item secret-tool stored for it is there.
+    if (!inOsStore) {
+        const std::optional<StoredSecret> &decider =
+                sources.libsecret ? sources.libsecret : sources.secretTool;
+        if (!(decider && decider->failed()))
+            sources.secretToolItems = secretToolItemsLookup(key);
+    }
+    if (!inOsStore)
+        sources.legacyFile = legacyFileLookup(key);
+
+    StoredSecret out = combineLinuxLookup(sources);
+    // A value that only the legacy file had moves into the OS store where there is
+    // one to take it, as it always has, and is no longer "from the file" if it did.
+    if (out.found() && !inOsStore && migrateLegacyFilePassword(key, out.value))
+        out.fromLegacyFile = false;
+    return out;
 }
 
 #endif
@@ -347,6 +494,57 @@ QString CredentialStore::keyForConfigPath(const QString &absoluteConfigPath)
 QString CredentialStore::keyForSubscription(const QString &sourceId)
 {
     return QStringLiteral("subscription/") + sourceId;
+}
+
+QString CredentialStore::keyForInstanceToken()
+{
+    return QStringLiteral("__freetunnel_instance_auth__");
+}
+
+StoredSecret combineLinuxLookup(const LinuxLookupSources &sources)
+{
+    // A source that holds the entry wins: the OS ones first, then the file.
+    if (sources.libsecret && sources.libsecret->found())
+        return *sources.libsecret;
+    if (sources.secretTool && sources.secretTool->found())
+        return *sources.secretTool;
+    if (sources.legacyFile.found()) {
+        StoredSecret fromFile = sources.legacyFile;
+        // Where the file is the store (a development build), it is not the legacy of
+        // anything. Elsewhere it is what an older build left, and stays so until it
+        // has moved into the OS store.
+        fromFile.fromLegacyFile = !sources.insecureFallbackBuild;
+        return fromFile;
+    }
+    // An item secret-tool stored is there, and neither lookup returned it (locked,
+    // its prompt dismissed): not absent, whatever they said.
+    if (sources.secretToolItems && sources.secretToolItems->failed()) {
+        StoredSecret out;
+        out.status = SecretStatus::Error;
+        out.detail = sources.secretToolItems->detail;
+        return out;
+    }
+    // Nobody holds it. libsecret says whether that is so, or whether it could not
+    // look; secret-tool says it only when libsecret is not there, so that a
+    // secret-tool that fails does not turn a clean "not found" into an error.
+    const StoredSecret *decider = sources.libsecret ? &*sources.libsecret
+                                : sources.secretTool ? &*sources.secretTool
+                                                     : nullptr;
+    if (decider) {
+        StoredSecret out;
+        out.status = decider->status;
+        out.detail = decider->detail;
+        return out;
+    }
+    // No OS source to ask. A build with the insecure fallback keeps its entries in
+    // the file, which was read and has none. Every other build has nowhere to look,
+    // which is not the same as nothing being there.
+    StoredSecret out;
+    if (!sources.insecureFallbackBuild) {
+        out.status = SecretStatus::Error;
+        out.detail = QStringLiteral("no Secret Service to ask (neither libsecret nor secret-tool)");
+    }
+    return out;
 }
 
 namespace {
@@ -513,29 +711,42 @@ static bool doStorePassword(const QString &key, const QString &password)
 #endif
 }
 
-static QString doLoadPassword(const QString &key)
+static StoredSecret doLookup(const QString &key)
 {
     if (key.isEmpty())
-        return QString();
+        return StoredSecret();
 
 #if defined(Q_OS_MACOS)
     CFStringRef account = CFStringCreateWithCString(kCFAllocatorDefault,
                                                     key.toUtf8().constData(),
                                                     kCFStringEncodingUTF8);
-    const QString out = macLoadPassword(account);
+    const StoredSecret out = macLookup(account);
     CFRelease(account);
     return out;
 #elif defined(Q_OS_WIN)
     const std::wstring target = (winTargetPrefix() + key).toStdWString();
     PCREDENTIALW cred = nullptr;
-    if (!CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &cred) || !cred)
-        return QString();
-    const QString out = QString::fromUtf8(reinterpret_cast<const char *>(cred->CredentialBlob),
-                                          static_cast<int>(cred->CredentialBlobSize));
+    const BOOL read = CredReadW(target.c_str(), CRED_TYPE_GENERIC, 0, &cred);
+    // Straight after the call, before anything else can change it.
+    const DWORD why = read ? ERROR_SUCCESS : GetLastError();
+    StoredSecret out;
+    if (!read || !cred) {
+        if (!read && why == ERROR_NOT_FOUND)
+            return out; // asked, and nothing is there
+        // Any other failure is no answer: ERROR_NO_SUCH_LOGON_SESSION, a profile
+        // that has not loaded, a service that is not running.
+        out.status = SecretStatus::Error;
+        out.detail = read ? QStringLiteral("success, but no credential came with it")
+                          : QStringLiteral("Win32 error %1").arg(why);
+        return out;
+    }
+    out.status = SecretStatus::Found;
+    out.value = QString::fromUtf8(reinterpret_cast<const char *>(cred->CredentialBlob),
+                                  static_cast<int>(cred->CredentialBlobSize));
     CredFree(cred);
     return out;
 #else
-    return loadPasswordLinux(key);
+    return lookupLinux(key);
 #endif
 }
 
@@ -625,17 +836,50 @@ bool migrateConfigPassword(const QString &configPath)
     return writeConfigText(abs, buildConfigToml(c));
 }
 
-QString buildConnectConfigToml(const QString &configPath, const QString &logLevel)
+ConfigSecrets readConfigSecrets(const QString &configPath, const ConfigToml &c)
+{
+    ConfigSecrets out;
+    // The file's copy wins, and no store is asked: it is the newer, as in
+    // migrateConfigPassword().
+    out.password = c.password;
+    if (!out.password.isEmpty())
+        return out;
+    const QString abs = QFileInfo(configPath).absoluteFilePath();
+    const StoredSecret stored = CredentialStore::lookup(CredentialStore::keyForConfigPath(abs));
+    if (stored.failed()) {
+        out.unreadable = true;
+        return out;
+    }
+    out.password = stored.value;
+    return out;
+}
+
+ConnectConfig buildConnectConfig(const QString &configPath, const QString &logLevel)
 {
     const QString abs = QFileInfo(configPath).absoluteFilePath();
     migrateConfigPassword(abs);
 
     ConfigToml c = parseConfigToml(readConfigText(abs));
-    if (c.password.isEmpty())
-        c.password = CredentialStore::loadPassword(CredentialStore::keyForConfigPath(abs));
-    if (c.password.isEmpty())
-        return QString();
-    return buildConfigToml(c, logLevel);
+    const ConfigSecrets secrets = readConfigSecrets(abs, c);
+    ConnectConfig out;
+    // A password that cannot be read is said apart from one that is not there:
+    // the first is a locked keyring to unlock, the second a config to fix.
+    if (secrets.unreadable) {
+        out.problem = ConnectConfig::Problem::PasswordUnreadable;
+        return out;
+    }
+    if (secrets.password.isEmpty()) {
+        out.problem = ConnectConfig::Problem::NoPassword;
+        return out;
+    }
+    c.password = secrets.password;
+    out.toml = buildConfigToml(c, logLevel);
+    return out;
+}
+
+QString buildConnectConfigToml(const QString &configPath, const QString &logLevel)
+{
+    return buildConnectConfig(configPath, logLevel).toml;
 }
 
 void sweepStaleMaterializedConfigs()
@@ -698,6 +942,29 @@ namespace {
 #if defined(FT_ENABLE_TEST_HOOKS)
 QMutex g_callHookMutex;
 CredentialStore::CallHookForTest g_callHookForTest;
+CredentialStore::ReadFailureForTest g_readFailureForTest;
+CredentialStore::LookupOverrideForTest g_lookupOverrideForTest;
+
+// Copies, called outside the lock, like the hook above.
+bool readFailsForTest(const QString &key)
+{
+    CredentialStore::ReadFailureForTest hook;
+    {
+        const QMutexLocker lock(&g_callHookMutex);
+        hook = g_readFailureForTest;
+    }
+    return hook && hook(key);
+}
+
+std::optional<StoredSecret> lookupOverrideForTest(const QString &key)
+{
+    CredentialStore::LookupOverrideForTest hook;
+    {
+        const QMutexLocker lock(&g_callHookMutex);
+        hook = g_lookupOverrideForTest;
+    }
+    return hook ? hook(key) : std::nullopt;
+}
 
 // A copy, called outside the lock: the hook may itself use the store.
 void callHookForTest(const char *call, const QString &key)
@@ -722,6 +989,18 @@ void CredentialStore::setCallHookForTest(CallHookForTest hook)
     const QMutexLocker lock(&g_callHookMutex);
     g_callHookForTest = std::move(hook);
 }
+
+void CredentialStore::setReadFailureForTest(ReadFailureForTest hook)
+{
+    const QMutexLocker lock(&g_callHookMutex);
+    g_readFailureForTest = std::move(hook);
+}
+
+void CredentialStore::setLookupOverrideForTest(LookupOverrideForTest hook)
+{
+    const QMutexLocker lock(&g_callHookMutex);
+    g_lookupOverrideForTest = std::move(hook);
+}
 #endif
 
 bool CredentialStore::secureStorageAvailable()
@@ -735,10 +1014,48 @@ bool CredentialStore::storePassword(const QString &key, const QString &password)
     return withoutFreezingTheUi([&] { return doStorePassword(key, password); });
 }
 
-QString CredentialStore::loadPassword(const QString &key)
+namespace {
+
+// What an entry is, for the log, from its key: the kind, and whose it is where
+// that is a config (its file name, never the folder it is in). Never a value.
+QString describeEntry(const QString &key)
+{
+    static const QString subscriptionPrefix = QStringLiteral("subscription/");
+    if (key.startsWith(subscriptionPrefix))
+        return QStringLiteral("subscription address");
+    if (key == CredentialStore::keyForInstanceToken())
+        return QStringLiteral("instance token");
+    if (QFileInfo(key).isAbsolute())
+        return QStringLiteral("password of %1").arg(QFileInfo(key).fileName());
+    return QStringLiteral("entry");
+}
+
+void logUnreadable(const QString &key, const StoredSecret &answer)
+{
+    qCWarning(lcCredentialStore).noquote()
+            << "could not read the" << describeEntry(key) << "from the credential store:" << answer.detail;
+}
+
+} // namespace
+
+StoredSecret CredentialStore::lookup(const QString &key)
 {
     callHookForTest("load", key);
-    return withoutFreezingTheUi([&] { return doLoadPassword(key); });
+#if defined(FT_ENABLE_TEST_HOOKS)
+    if (const std::optional<StoredSecret> overridden = lookupOverrideForTest(key))
+        return *overridden;
+    if (readFailsForTest(key)) {
+        StoredSecret failed;
+        failed.status = SecretStatus::Error;
+        failed.detail = QStringLiteral("a test made this entry unreadable");
+        logUnreadable(key, failed);
+        return failed;
+    }
+#endif
+    const StoredSecret answer = withoutFreezingTheUi([&] { return doLookup(key); });
+    if (answer.failed())
+        logUnreadable(key, answer);
+    return answer;
 }
 
 bool CredentialStore::deletePassword(const QString &key)

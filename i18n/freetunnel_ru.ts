@@ -374,6 +374,22 @@
         <translation>Не удалось сохранить пароль VPN в хранилище паролей. Если оно просило его разблокировать, разблокируйте и повторите попытку.</translation>
     </message>
     <message>
+        <source>Could not read the VPN password from the Keychain. If macOS asked for access to the Keychain, allow it and try again.</source>
+        <translation>Не удалось прочитать пароль VPN из Связки ключей. Если macOS запрашивала доступ к Связке ключей, разрешите его и повторите попытку.</translation>
+    </message>
+    <message>
+        <source>Could not read the VPN password from Windows Credential Manager. Try again.</source>
+        <translation>Не удалось прочитать пароль VPN из диспетчера учётных данных Windows. Повторите попытку.</translation>
+    </message>
+    <message>
+        <source>Could not read the VPN password from your keyring. If it asked to be unlocked, unlock it and try again.</source>
+        <translation>Не удалось прочитать пароль VPN из хранилища паролей. Если оно просило его разблокировать, разблокируйте и повторите попытку.</translation>
+    </message>
+    <message>
+        <source>Could not read the VPN password: secure credential storage is unavailable. Install gnome-keyring or KWallet, then try again.</source>
+        <translation>Не удалось прочитать пароль VPN: безопасное хранилище паролей недоступно. Установите gnome-keyring или KWallet и повторите попытку.</translation>
+    </message>
+    <message>
         <source>Not a valid domain or subnet: %1. “*.” and a leading dot go only before a domain name; enter an address or subnet without them.</source>
         <translation>Неверный домен или подсеть: %1. «*.» и точка в начале ставятся только перед доменным именем; введите адрес или подсеть без них.</translation>
     </message>
@@ -501,6 +517,14 @@
         <source>Not a list address: %1. Use an https address of a text list, or of a .dat file with its category after #, as in …/geoip.dat#ru-blocked.</source>
         <translation>Это не адрес списка: %1. Укажите https-адрес текстового списка или файла .dat с категорией после #, например …/geoip.dat#ru-blocked.</translation>
     </message>
+    <message>
+        <source>Couldn’t build deep-link</source>
+        <translation>Не удалось собрать deep-link</translation>
+    </message>
+    <message>
+        <source>Export failed</source>
+        <translation>Не удалось экспортировать</translation>
+    </message>
 </context>
 <context>
     <name>ConfigImport</name>
@@ -576,16 +600,8 @@
         <translation>Скопировать deep-link</translation>
     </message>
     <message>
-        <source>Couldn’t build deep-link</source>
-        <translation>Не удалось собрать deep-link</translation>
-    </message>
-    <message>
         <source>Export config</source>
         <translation>Экспорт конфига</translation>
-    </message>
-    <message>
-        <source>Export failed</source>
-        <translation>Не удалось экспортировать</translation>
     </message>
     <message>
         <source>Deep-link copied — it contains the password, share it carefully</source>

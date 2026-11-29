@@ -96,6 +96,8 @@ private slots:
     void aTrayHostThatAppearsLateGetsAnIcon();
     void theEmptyConfigsPageOffersToAdd();
     void configActionsFollowTheConfigNotTheRow();
+    void aLinkOrExportThatFailsAddsNoToastOfItsOwn();
+    void theEditorClosesWithOneToastWhenThePasswordCannotBeRead();
     void theExportDialogOffersTheWholeName();
     void showQrCodeHandsTheConfigsCodeToTheWindow();
     void theQrCardDrawsWholeModulesAndForgetsTheLink();
@@ -1853,6 +1855,66 @@ void TestQmlUi::configActionsFollowTheConfigNotTheRow()
     delete root;
 }
 
+// A link or an export that fails says why through the backend, once: a toast of the
+// page's own on top of it replaced the reason (a password the credential store could
+// not be asked for) with a generic line. The page speaks for success alone.
+void TestQmlUi::aLinkOrExportThatFailsAddsNoToastOfItsOwn()
+{
+    const QStringList saved = m_backend.configs();
+    const auto restore = qScopeGuard([this, saved] {
+        m_backend.setConfigs(saved);
+        m_backend.linkFails = false;
+        m_backend.exportFails = false;
+    });
+    m_backend.setConfigs({QStringLiteral("Alpha")});
+    QObject *root = loadPage("pages/ConfigsPage.qml");
+    QVERIFY(root);
+    root->setProperty("exportPath", m_backend.configPath(0));
+
+    m_shell.toasts.clear();
+    m_backend.linkFails = true;
+    m_backend.exportFails = true;
+    QMetaObject::invokeMethod(root, "exportPicked", Q_ARG(QVariant, QStringLiteral("link")));
+    QMetaObject::invokeMethod(root, "exportToml", Q_ARG(QVariant, QStringLiteral("file:///tmp/x.toml")));
+    QVERIFY2(m_shell.toasts.isEmpty(), qPrintable(m_shell.toasts.join(QLatin1Char('|'))));
+
+    m_backend.linkFails = false;
+    m_backend.exportFails = false;
+    QMetaObject::invokeMethod(root, "exportPicked", Q_ARG(QVariant, QStringLiteral("link")));
+    QCOMPARE(m_shell.toasts.size(), 1);
+    QVERIFY(m_shell.toasts.at(0).startsWith(QLatin1String("Deep-link copied")));
+    QMetaObject::invokeMethod(root, "exportToml", Q_ARG(QVariant, QStringLiteral("file:///tmp/x.toml")));
+    QCOMPARE(m_shell.toasts.size(), 2);
+    QVERIFY(m_shell.toasts.at(1).startsWith(QLatin1String("Config exported")));
+    delete root;
+}
+
+// The editor of a config whose password the credential store could not be asked
+// for is not shown: a form made without the password looks like a config that has
+// none. The window says why, once, and goes back to the list.
+void TestQmlUi::theEditorClosesWithOneToastWhenThePasswordCannotBeRead()
+{
+    const QStringList saved = m_backend.configs();
+    const auto restore = qScopeGuard([this, saved] {
+        m_backend.configSecretError.clear();
+        m_backend.setConfigs(saved);
+        m_shell.setEditIndex(-1);
+        m_shell.setOverlay(QString());
+    });
+    m_backend.setConfigs({QStringLiteral("Alpha")});
+    const QString said = QStringLiteral("Could not read the VPN password from your keyring.");
+    m_backend.configSecretError = said;
+    m_shell.toasts.clear();
+    m_shell.setEditIndex(0);
+    m_shell.setOverlay(QStringLiteral("create"));
+    QObject *root = loadPage("CreateConfigOverlay.qml");
+    QVERIFY(root);
+    QTRY_COMPARE(m_shell.overlay(), QString());
+    QCOMPARE(m_shell.editIndex(), -1);
+    QCOMPARE(m_shell.toasts, QStringList{said});
+    delete root;
+}
+
 // Show QR code, the export menu's third row: the remembered config's code, made by
 // the backend, goes to the window's card, under the config's name. A link too
 // long for any QR code, or none at all, is said instead.
@@ -1883,10 +1945,13 @@ void TestQmlUi::showQrCodeHandsTheConfigsCodeToTheWindow()
     QCOMPARE(m_shell.lastQrSize, 0);
     QCOMPARE(m_shell.lastToast(), QStringLiteral("The deep-link is too long for a QR code — export .toml instead"));
 
+    // No link at all: the backend has said why (errorOccurred), and the page adds
+    // no toast of its own over it.
     m_backend.qrCode = {};
+    m_shell.toasts.clear();
     QMetaObject::invokeMethod(root, "exportPicked", Q_ARG(QVariant, QStringLiteral("qr")));
     QCOMPARE(m_shell.lastQrSize, 0);
-    QCOMPARE(m_shell.lastToast(), QStringLiteral("Couldn’t build deep-link"));
+    QVERIFY2(m_shell.toasts.isEmpty(), qPrintable(m_shell.toasts.join(QLatin1Char('|'))));
     delete root;
 }
 
