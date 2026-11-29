@@ -9,6 +9,16 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Linux: servers on this machine answer while the VPN is on, and nothing
+  goes around it by its source port.** Only SSH and VNC servers (TCP ports
+  1–1024 and 5900–5920) could answer connections from the local network or
+  the internet: the replies of every other server, and of every UDP service,
+  went into the tunnel and were lost. And an outgoing TCP connection from one
+  of those low ports went around the tunnel. With nftables installed, as it
+  is on most distributions, replies now leave the way their connection came
+  in, on any port, TCP and UDP, and every other packet goes through the
+  tunnel. Without nftables FreeTunnel keeps the old rules and says so in its
+  log; the .deb package recommends it.
 - **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
   The VPN core matches every name under such a mask, but the Split tunnelling
   page refused it. A bare `ru` is still refused.

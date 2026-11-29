@@ -430,7 +430,7 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-four: three in the core's C++ wrapper (`trusttunnel/`), one in its Linux tunnel
+five: three in the core's C++ wrapper (`trusttunnel/`), two in its Linux tunnel
 (`net/`):
 
 | Patch | What it adds |
@@ -439,6 +439,7 @@ four: three in the core's C++ wrapper (`trusttunnel/`), one in its Linux tunnel
 | `02-connect-request-handler.patch` | The per-connection hook that per-application split tunnelling decides on |
 | `03-live-exclusions-and-connect-retry.patch` | Hands a running session new split-tunnelling rules and mode instead of rebuilding it; with the kill switch on, keeps a first connect that fails retrying inside its session rather than ending it |
 | `04-linux-routes-leave-no-traffic-around.patch` | Linux: the rules that keep local SSH and VNC servers' replies off the tunnel match TCP only, and IPv6 is blocked rather than left on the physical interface when the tunnel gets no IPv6 address |
+| `08-linux-incoming-replies.patch` | Linux: with nftables, the replies of every connection this machine accepted from outside the tunnel, any port, TCP and UDP, leave the way they came, and no outgoing traffic goes around the tunnel by its source port; without nftables, 04's rules stay |
 
 Rules:
 
