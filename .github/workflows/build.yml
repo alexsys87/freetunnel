@@ -662,6 +662,20 @@ jobs:
         if: needs.changes.outputs.desktop != 'false' && matrix.platform != 'macos'
         run: cmake --build build --target FreeTunnel --config RelWithDebInfo -j 4
 
+      # The core's own tests of what vendor/trusttunnel/ changes in its domain
+      # filter and DNS routing, built from the same patched tree as the app.
+      # Nothing else runs them. The DNS routing suites are the ones that need no
+      # network beyond the mock servers they start themselves.
+      - name: Verify core domain and DNS routing (Linux)
+        if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -eux
+          cmake --build build --target test_domain_filter test_dns_routing -j 4
+          timeout 120 build/core/test_domain_filter
+          timeout 180 build/core/test_dns_routing \
+            --gtest_filter='*FreeTunnel*:*DnsRoutingCustomAction*:*NoProxy*:*NotConnectedNoKillSwitch*:*AppInitiatedDnsRouting*'
+
       # Whether the binary came out CET-marked. -fcf-protection reaches only what
       # FreeTunnel's own CMakeLists compiles, and the linker marks the image only
       # when every object in it carries the property, the core's and the conan
