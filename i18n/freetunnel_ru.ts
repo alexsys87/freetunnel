@@ -430,6 +430,10 @@
         <translation>Это не похоже на конфиг TrustTunnel: %1</translation>
     </message>
     <message>
+        <source>Not a valid TrustTunnel config: tls_profile &quot;%1&quot; is not one TrustTunnel knows</source>
+        <translation>Это не похоже на конфиг TrustTunnel: TrustTunnel не знает значение tls_profile «%1»</translation>
+    </message>
+    <message>
         <source>Not added: the config&apos;s excluded routes take every IPv4 or IPv6 address out of the tunnel.</source>
         <translation>Не добавлено: исключённые маршруты конфига выводят из туннеля все адреса IPv4 или IPv6.</translation>
     </message>
@@ -745,6 +749,10 @@
 <context>
     <name>DeepLink</name>
     <message>
+        <source>malformed tls_profile value</source>
+        <translation>повреждено значение tls_profile</translation>
+    </message>
+    <message>
         <source>malformed dns_upstreams list</source>
         <translation>повреждён список dns_upstreams</translation>
     </message>
@@ -972,6 +980,10 @@
     <message>
         <source>%1 (likely needs sudo/admin privileges)</source>
         <translation>%1 (вероятно, нужны права администратора)</translation>
+    </message>
+    <message>
+        <source>The config&apos;s tls_profile &quot;%1&quot; is not one TrustTunnel knows. Use one of: %2.</source>
+        <translation>TrustTunnel не знает значение tls_profile «%1» в конфиге. Допустимые значения: %2.</translation>
     </message>
     <message>
         <source>Empty config</source>

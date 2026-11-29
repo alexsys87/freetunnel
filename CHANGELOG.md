@@ -30,6 +30,20 @@ compare link at the bottom of its release notes.
   password", and a subscription update went ahead without it. Now
   each of these stops and says the password could not be read, and how to
   unlock the store; nothing is written.
+- **A link's TLS profile is kept.** A link from FreeTunnel for Android, or from
+  a TrustTunnel server, for a server set up for another TLS handshake than
+  Chrome's (`tls_profile` such as `safari` or `firefox`) was added without it,
+  so the desktop connected with Chrome's handshake and the server could turn it
+  away. The profile is now kept in the config, and *Copy deep-link* and *Show QR
+  code* carry it, as the Android app's do. A link with a profile TrustTunnel
+  does not define is refused as damaged.
+- **A config file with a TLS profile TrustTunnel does not know is refused at
+  import.** TrustTunnel 1.3 takes only `chrome`, `chrome_canary`, `safari`,
+  `firefox`, `okhttp`, `openssl` and `boringssl` (and `default`, an old name for
+  `boringssl`), exactly as written, so `"Chrome"` is not one. Such a file was
+  added and then failed at every connect with "Invalid TrustTunnel config
+  structure". It is refused now with the value named, and a config added before
+  says at connect which value it has and which ones work.
 
 ## 1.5.0
 

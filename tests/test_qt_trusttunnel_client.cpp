@@ -137,6 +137,7 @@ private slots:
     void splitRoutesAndExclusionsReachTheCoreConfig();
     void aFullIpv4TunnelWithoutIpv6GetsTheGlobalRange();
     void aPartialTunnelIsLeftAsTheConfigHasIt();
+    void aTlsProfileTheCoreDoesNotKnowFailsTheConfig();
     void excludedRoutesTakingAWholeFamilyAreRefused();
     void keysThatMakeRootActOnANameNeverReachTheCore();
     void aSocksListenerIsRefused();
@@ -891,6 +892,33 @@ void TestQtTrustTunnelClient::aFullIpv4TunnelWithoutIpv6GetsTheGlobalRange()
     QVERIFY2(listContains(cfg.included_routes, "2000::/3"), "IPv6 would go around the tunnel");
     QVERIFY(listContains(cfg.included_routes, "0.0.0.0/1"));
     QVERIFY(listContains(cfg.included_routes, "128.0.0.0/1"));
+}
+
+// The core refuses the whole config for a profile it has no name for (the match is
+// exact: "Chrome" is not "chrome"), and its only words for it are an error line in a
+// log that is not open yet when the helper first connects. So the wrapper says it,
+// naming the key and the value and the names that work, rather than that the
+// structure is invalid, and the core is not started.
+void TestQtTrustTunnelClient::aTlsProfileTheCoreDoesNotKnowFailsTheConfig()
+{
+    auto &ctl = mockcore::Controller::instance();
+    const int before = ctl.connectCallCount();
+    for (const char *bad : {"netscape", "Chrome"}) {
+        m_errors.clear();
+        beginConnect(QStringLiteral("loglevel = \"warn\"\n"
+                                    "[endpoint]\n"
+                                    "hostname = \"vpn.example\"\n"
+                                    "tls_profile = \"%1\"\n")
+                             .arg(QLatin1String(bad)));
+        QTRY_COMPARE(m_lastState, State::Error);
+        QTRY_VERIFY(!m_errors.isEmpty());
+        const QString shown = m_errors.join(QLatin1Char('|'));
+        QVERIFY2(shown.contains(QStringLiteral("tls_profile \"%1\"").arg(QLatin1String(bad))), qPrintable(shown));
+        QVERIFY2(shown.contains(QStringLiteral("chrome, chrome_canary, safari, firefox, okhttp, openssl, boringssl, default")),
+                 qPrintable(shown));
+        QVERIFY2(!shown.contains(QStringLiteral("Invalid TrustTunnel config structure")), qPrintable(shown));
+        QCOMPARE(ctl.connectCallCount(), before);
+    }
 }
 
 // Only some networks through the tunnel is the config's choice, and IPv6 is not

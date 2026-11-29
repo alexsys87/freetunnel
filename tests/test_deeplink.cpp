@@ -13,6 +13,9 @@ class TestDeepLink : public QObject {
     Q_OBJECT
 
 private slots:
+    void aTlsProfileIsReadFromTag0x10();
+    void aTlsProfileTheFormatDoesNotDefineIsDamage();
+    void ourLinkCarriesATlsProfileOtherThanChrome();
     void roundTrip();
     void rejectsBadScheme();
     void rejectsMissingRequired();
@@ -1045,8 +1048,8 @@ void TestDeepLink::readsASelfSignedVersion2Link()
 }
 
 // The format's rule for what comes next: a tag a reader does not know is skipped,
-// in version 2 as in 1. TrustTunnel's next tag will be 0x10, and refusing it would
-// refuse every link that has it.
+// in version 2 as in 1. TrustTunnel's next tag will be 0x11 (0x10 is tls_profile),
+// and refusing it would refuse every link that has it.
 void TestDeepLink::aVersion2LinkIgnoresTagsItDoesNotDefine()
 {
     QString err;
@@ -1061,7 +1064,7 @@ void TestDeepLink::aVersion2LinkIgnoresTagsItDoesNotDefine()
     QVERIFY(cfg->clientRandomAuthKey.isEmpty());
 
     // Every one-byte tag after the last one defined, alone beside a whole server.
-    for (int tag = 0x10; tag <= 0x3F; ++tag) {
+    for (int tag = 0x11; tag <= 0x3F; ++tag) {
         const QString link = linkFromRecords({{0x00, QByteArray(1, 2)}, {0x01, "h"}, {0x02, "1.2.3.4:443"},
                                               {0x05, "u"}, {0x06, "p"}, {static_cast<char>(tag), "x"}});
         QVERIFY2(parseDeepLink(link, &err).has_value(), qPrintable(QString::number(tag, 16) + ": " + err));
@@ -1144,6 +1147,88 @@ void TestDeepLink::ourLinkCarriesTheAuthKey()
     QVERIFY(isClientRandomAuthKey(QStringLiteral("09afAF")));
     for (const char *bad : {"abc", "zz", "0xaa", "aa bb", "\xd0\xb0\xd0\xb0"})
         QVERIFY2(!isClientRandomAuthKey(QString::fromUtf8(bad)), bad);
+}
+
+// Tag 0x10 is one byte, the profile's place in VpnTlsProfile, as TrustTunnel's
+// own clients and FreeTunnel for Android write it. It reaches the config as the
+// name the core reads; chrome, 0, is the default and is not written.
+void TestDeepLink::aTlsProfileIsReadFromTag0x10()
+{
+    const QStringList names{QString(), QStringLiteral("chrome_canary"), QStringLiteral("safari"),
+                            QStringLiteral("firefox"), QStringLiteral("okhttp"), QStringLiteral("openssl"),
+                            QStringLiteral("boringssl")};
+    for (int byte = 0; byte < names.size(); ++byte) {
+        QString err;
+        const auto cfg = parseDeepLink(linkFromRecords({{0x00, QByteArray(1, 2)}, {0x01, "h"}, {0x02, "1.2.3.4:443"},
+                                                        {0x05, "u"}, {0x06, "p"},
+                                                        {0x10, QByteArray(1, static_cast<char>(byte))}}),
+                                       &err);
+        QVERIFY2(cfg.has_value(), qPrintable(err));
+        QCOMPARE(cfg->tlsProfile, names.at(byte));
+        const QString toml = deepLinkConfigToToml(*cfg);
+        if (byte == 0)
+            QVERIFY2(!toml.contains(QStringLiteral("tls_profile")), qPrintable(toml));
+        else
+            QCOMPARE(endpointTlsProfile(toml), names.at(byte));
+    }
+}
+
+// A byte past the last profile, or a value of another length, is a link the
+// format does not define, and TrustTunnel's decoder refuses it: read as chrome,
+// it would import a config the server turns away.
+void TestDeepLink::aTlsProfileTheFormatDoesNotDefineIsDamage()
+{
+    for (const QByteArray &bad : {QByteArray(1, 7), QByteArray(1, '\xff'), QByteArray(), QByteArray(2, 1)}) {
+        QString err;
+        QVERIFY2(!parseDeepLink(linkFromRecords({{0x00, QByteArray(1, 2)}, {0x01, "h"}, {0x02, "1.2.3.4:443"},
+                                                 {0x05, "u"}, {0x06, "p"}, {0x10, bad}}),
+                                &err)
+                          .has_value(),
+                 bad.toHex().constData());
+        QCOMPARE(err, QStringLiteral("malformed tls_profile value"));
+    }
+}
+
+// A config with a profile other than chrome gets a link with it, as tag 0x10 at
+// its end and as version 2, where the format defines the tag: what the Android
+// app writes too. Chrome, and a name the format has no byte for, write nothing,
+// and the link stays the version 1 one.
+void TestDeepLink::ourLinkCarriesATlsProfileOtherThanChrome()
+{
+    DeepLinkConfig in;
+    in.hostname = QStringLiteral("vpn.example.com");
+    in.addresses = {QStringLiteral("1.2.3.4:443")};
+    in.username = QStringLiteral("alice");
+    in.password = QStringLiteral("secret");
+    const QString plainLink = encodeDeepLink(in);
+    const QByteArray plain = QByteArray::fromBase64(plainLink.mid(6).toLatin1(), QByteArray::Base64UrlEncoding);
+    for (const QString &none : {QStringLiteral("chrome"), QStringLiteral("netscape"), QStringLiteral("Chrome")}) {
+        in.tlsProfile = none;
+        QCOMPARE(encodeDeepLink(in), plainLink);
+    }
+
+    in.tlsProfile = QStringLiteral("safari");
+    const QString withProfile = encodeDeepLink(in);
+    const QByteArray bytes = QByteArray::fromBase64(withProfile.mid(6).toLatin1(), QByteArray::Base64UrlEncoding);
+    QCOMPARE(bytes.left(3), QByteArray("\x00\x01\x02", 3));
+    QCOMPARE(bytes.mid(3, plain.size() - 3), plain.mid(3));
+    QCOMPARE(bytes.mid(plain.size()), QByteArray("\x10\x01\x02", 3));
+    QString err;
+    auto back = parseDeepLink(withProfile, &err);
+    QVERIFY2(back.has_value(), qPrintable(err));
+    QCOMPARE(back->tlsProfile, QStringLiteral("safari"));
+
+    // The core's deprecated alias of boringssl is written as boringssl.
+    in.tlsProfile = QStringLiteral("default");
+    back = parseDeepLink(encodeDeepLink(in), &err);
+    QVERIFY2(back.has_value(), qPrintable(err));
+    QCOMPARE(back->tlsProfile, QStringLiteral("boringssl"));
+
+    // After the auth key, as Android orders the two.
+    in.tlsProfile = QStringLiteral("firefox");
+    in.clientRandomAuthKey = QStringLiteral("aabb");
+    const QList<quint64> tags = tagsOf(encodeDeepLink(in));
+    QCOMPARE(tags.mid(tags.size() - 2), (QList<quint64>{0x0F, 0x10}));
 }
 
 #include "test_deeplink.moc"

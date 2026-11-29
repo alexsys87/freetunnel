@@ -23,8 +23,9 @@ inline constexpr int kDeepLinkMaxVersion = 2;
 // only adds tags these links rarely carry, and FreeTunnel 1.2.3 and earlier and
 // TrustTunnel's clients up to 1.1.11 refuse a version 2 link outright, so writing
 // it would only stop them reading a link they understand in full. A link with a
-// client random auth key (tag 0x0F) is the exception: it is version 2
-// (kDeepLinkWriteVersionWithAuthKey), which is where the format defines the tag.
+// client random auth key (tag 0x0F) or a TLS profile other than chrome (tag 0x10)
+// is the exception: it is version 2 (kDeepLinkWriteVersionWithAuthKey), which is
+// where the format defines both tags.
 inline constexpr int kDeepLinkWriteVersion = 1;
 inline constexpr int kDeepLinkWriteVersionWithAuthKey = 2;
 
@@ -56,6 +57,10 @@ struct DeepLinkConfig {
     // the core every build has since 1.4.0, derives the TLS client random from it.
     QString subscriptionUrl;                           // 0x0E https:// address
     QString clientRandomAuthKey;                       // 0x0F hex; empty = none
+    // [endpoint] tls_profile, one of include/vpn/trusttunnel_tls_profiles.h; empty is
+    // chrome, the core's default. Tag 0x10, one byte: the profile's place in
+    // VpnTlsProfile, as TrustTunnel's own clients and FreeTunnel for Android write it.
+    QString tlsProfile;                                // 0x10
 };
 
 // Parse a `tt://?...` deep link. On failure returns nullopt and, if `error` is

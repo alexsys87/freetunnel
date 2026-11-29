@@ -14,6 +14,7 @@ class TestConfigToml : public QObject {
     Q_OBJECT
 
 private slots:
+    void theTlsProfileIsReadFromTheEndpointAsWritten();
     // A table of ours spelled as dotted keys or inline at the root, or as dotted
     // tun keys under [listener].
     void aRootDottedKeyForAWrittenTableIsNotKept();
@@ -1619,6 +1620,23 @@ void TestConfigToml::randomTextIsNeverAnExportWithAServer()
         if (exported)
             QVERIFY2(parseConfigToml(toml).addresses.isEmpty(), qPrintable(toml));
     }
+}
+
+// The core compares the tls_profile as it is written and refuses the config for a
+// name it does not know, so it is read untrimmed, from [endpoint] alone, and only
+// when it is a string.
+void TestConfigToml::theTlsProfileIsReadFromTheEndpointAsWritten()
+{
+    QVERIFY(endpointTlsProfile(QStringLiteral("[endpoint]\nhostname = \"h\"\n")).isEmpty());
+    QCOMPARE(endpointTlsProfile(QStringLiteral("[endpoint]\ntls_profile = \"firefox\"\n")),
+             QStringLiteral("firefox"));
+    QCOMPARE(endpointTlsProfile(QStringLiteral("[endpoint]\n 'tls_profile' = 'Chrome' # c\n")),
+             QStringLiteral("Chrome"));
+    QCOMPARE(endpointTlsProfile(QStringLiteral("[endpoint]\ntls_profile = \" chrome\"\n")),
+             QStringLiteral(" chrome"));
+    QVERIFY(endpointTlsProfile(QStringLiteral("[endpoint]\ntls_profile = 5\n")).isEmpty());
+    QVERIFY(endpointTlsProfile(QStringLiteral("[provider]\ntls_profile = \"x\"\n[endpoint]\nhostname = \"h\"\n"))
+                    .isEmpty());
 }
 
 // A table the rewrite writes itself cannot be spelled at the root as well: dotted

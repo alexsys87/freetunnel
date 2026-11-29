@@ -101,6 +101,12 @@ std::optional<EndpointExport> parseEndpointExport(const QString &toml);
 // does not use one, so empty is the ordinary case and means no key.
 QString endpointClientRandomAuthKey(const QString &toml);
 
+// The tls_profile the config's [endpoint] sets, as written (not trimmed: the core
+// compares it as it is), or empty when it sets none or sets something that is not
+// a string, which the core leaves alone. Core 1.3 refuses the whole config for a
+// name it does not know (include/vpn/trusttunnel_tls_profiles.h).
+QString endpointTlsProfile(const QString &toml);
+
 // Whether one entry of an address list names a host and a port, as "host:port"
 // and "[v6]:port" do: something before its last colon once it is trimmed, and a
 // port from 1 to 65535 after it. The config editor checks each entry of its list
