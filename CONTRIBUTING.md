@@ -430,8 +430,8 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-six: three in the core's C++ wrapper (`trusttunnel/`), one in its Linux tunnel
-(`net/`) and two in its routing (`core/`):
+seven: three in the core's C++ wrapper (`trusttunnel/`), two in its network
+layer (`net/`) and two in its routing (`core/`):
 
 | Patch | What it adds |
 | --- | --- |
@@ -441,6 +441,7 @@ six: three in the core's C++ wrapper (`trusttunnel/`), one in its Linux tunnel
 | `04-linux-routes-leave-no-traffic-around.patch` | Linux: the rules that keep local SSH and VNC servers' replies off the tunnel match TCP only, and IPv6 is blocked rather than left on the physical interface when the tunnel gets no IPv6 address |
 | `05-canonical-domain-routing.patch` | Domain rules and the names they are matched with are compared as DNS compares names: in any letter case, and with or without the root's trailing dot |
 | `06-direct-dns-during-reconnect.patch` | While the endpoint reconnects, DNS for names routed around the VPN keeps working, kill switch or not, and an application's DNS connection is not closed with the endpoint; names routed through the VPN still fail closed |
+| `07-scope-tls-session-cache.patch` | TLS session resumption is kept to the server configuration a session was made with: a new connect, another server or another certificate policy starts a full handshake, which verifies the certificate; recovery within the same configuration may still resume |
 
 Rules:
 
