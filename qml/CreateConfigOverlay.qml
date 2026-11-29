@@ -75,6 +75,14 @@ Item {
         Component.onCompleted: {
             if (editing) {
                 var f = backend.configFields(shell.editIndex)
+                if (f.secretError) {
+                    // The password could not be read from the credential store.
+                    // A form opened without it looks like a config that has none,
+                    // so there is no form: the reason, and back.
+                    shell.showToast(f.secretError)
+                    Qt.callLater(close)
+                    return
+                }
                 cform.editPath = f.path || ""
                 fName.text = f.name || ""; fHost.text = f.hostname || ""
                 fAddr.text = f.addresses || ""; fUser.text = f.username || ""

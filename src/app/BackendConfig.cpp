@@ -166,7 +166,7 @@ void Backend::pingConfigs()
         pingConfigAtIndex(i);
 }
 
-QVariantMap Backend::configFields(int index) const
+QVariantMap Backend::configFields(int index)
 {
     QVariantMap f;
     if (index < 0 || index >= m_paths.size())
@@ -176,10 +176,17 @@ QVariantMap Backend::configFields(int index) const
         return f;
     const freetunnel::ConfigToml c = freetunnel::parseConfigToml(QString::fromUtf8(file.readAll()));
     const QString configPath = m_paths.at(index);
-    QString password = freetunnel::CredentialStore::loadPassword(
-            freetunnel::CredentialStore::keyForConfigPath(configPath));
-    if (password.isEmpty())
-        password = c.password;
+    // The file's own copy of the password first, then the store's (readConfigSecrets).
+    const freetunnel::ConfigSecrets secrets = freetunnel::readConfigSecrets(configPath, c);
+    if (secrets.unreadable) {
+        // Nothing of the config goes with this: a form opened without the password
+        // looks like a config that has none, and its Save asks for one. The editor
+        // says why and closes.
+        f[QStringLiteral("path")] = configPath;
+        f[QStringLiteral("secretError")] = noteSecretNotRead();
+        return f;
+    }
+    const QString &password = secrets.password;
     f[QStringLiteral("name")] = nameForPath(configPath);
     f[QStringLiteral("hostname")] = c.hostname;
     f[QStringLiteral("addresses")] = c.addresses;
@@ -202,16 +209,28 @@ QVariantMap Backend::configFields(int index) const
     return f;
 }
 
-QString Backend::configDeepLink(int index) const
+QString Backend::configDeepLink(int index)
 {
-    if (index < 0 || index >= m_paths.size())
+    const QString couldNot = tr("Couldn’t build deep-link");
+    if (index < 0 || index >= m_paths.size()) {
+        emit errorOccurred(couldNot);
         return QString();
+    }
     const QString path = m_paths.at(index);
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        emit errorOccurred(couldNot);
         return QString();
+    }
     const QString content = QString::fromUtf8(file.readAll());
     const freetunnel::ConfigToml c = freetunnel::parseConfigToml(content);
+    // A link without the password is a link nobody can connect with, made to be
+    // handed on as if it were whole: none is made.
+    const freetunnel::ConfigSecrets secrets = freetunnel::readConfigSecrets(path, c);
+    if (secrets.unreadable) {
+        reportSecretNotRead();
+        return QString();
+    }
     freetunnel::DeepLinkConfig dl;
     dl.version = freetunnel::kDeepLinkWriteVersion;
     dl.hostname = c.hostname;
@@ -220,10 +239,7 @@ QString Backend::configDeepLink(int index) const
     dl.customSni = c.customSni;
     dl.hasIpv6 = c.allowIpv6;
     dl.username = c.username;
-    dl.password = freetunnel::CredentialStore::loadPassword(
-            freetunnel::CredentialStore::keyForConfigPath(path));
-    if (dl.password.isEmpty())
-        dl.password = c.password;
+    dl.password = secrets.password;
     // The certificates alone, as the import keeps them. A config kept outside the
     // app's folder is never cleaned at start, and can still hold a private key
     // beside its certificate; a link is made to be handed on.
@@ -242,10 +258,13 @@ QString Backend::configDeepLink(int index) const
     // every other away. A name the core does not know is left out, as
     // encodeDeepLink() leaves it.
     dl.tlsProfile = freetunnel::endpointTlsProfile(content);
-    return freetunnel::encodeDeepLink(dl);
+    const QString link = freetunnel::encodeDeepLink(dl);
+    if (link.isEmpty())
+        emit errorOccurred(couldNot);
+    return link;
 }
 
-QVariantMap Backend::configQrCode(int index) const
+QVariantMap Backend::configQrCode(int index)
 {
     const QString link = configDeepLink(index);
     if (link.isEmpty())
@@ -254,30 +273,40 @@ QVariantMap Backend::configQrCode(int index) const
     return {{QStringLiteral("size"), code.size}, {QStringLiteral("modules"), code.modules}};
 }
 
-bool Backend::exportConfigToml(int index, const QString &fileUrl) const
+bool Backend::exportConfigToml(int index, const QString &fileUrl)
 {
-    if (index < 0 || index >= m_paths.size())
+    const auto failed = [this] {
+        emit errorOccurred(tr("Export failed"));
         return false;
+    };
+    if (index < 0 || index >= m_paths.size())
+        return failed();
     const QString src = m_paths.at(index);
     QFile in(src);
     if (!in.open(QIODevice::ReadOnly | QIODevice::Text))
-        return false;
+        return failed();
     freetunnel::ConfigToml c = freetunnel::parseConfigToml(QString::fromUtf8(in.readAll()));
-    if (c.password.isEmpty())
-        c.password = freetunnel::CredentialStore::loadPassword(
-                freetunnel::CredentialStore::keyForConfigPath(src));
+    // As for the link: no file without the password, which would look like an
+    // export of a config that has none.
+    const freetunnel::ConfigSecrets secrets = freetunnel::readConfigSecrets(src, c);
+    if (secrets.unreadable) {
+        reportSecretNotRead();
+        return false;
+    }
+    c.password = secrets.password;
     const QString dest = fileUrl.startsWith(QLatin1String("file:"))
             ? QUrl(fileUrl).toLocalFile() : fileUrl;
     if (dest.isEmpty())
-        return false;
+        return failed();
     // The certificates alone, as for the link above: an export is made to be
     // handed on too.
     c.certificate = freetunnel::certificatesOnly(c.certificate);
     // The export carries the password in cleartext into a user-chosen directory
     // (~/Downloads and friends): writeConfigFile makes it owner-only before the
     // first byte lands, instead of chmod'ing a world-readable file afterwards.
-    return freetunnel::backend_config::writeConfigFile(dest,
-                                                       freetunnel::buildConfigToml(c).toUtf8());
+    if (!freetunnel::backend_config::writeConfigFile(dest, freetunnel::buildConfigToml(c).toUtf8()))
+        return failed();
+    return true;
 }
 
 void Backend::moveConfig(int from, int to)

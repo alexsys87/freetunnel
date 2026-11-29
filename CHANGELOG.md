@@ -22,6 +22,14 @@ compare link at the bottom of its release notes.
   the routing it asked for.
 - **Home's logo turns grey as soon as you disconnect**, not when the VPN core
   reports that the tunnel is down.
+- **A locked keyring is no longer taken for a config with no password.** When
+  the system's password store could not be read (a locked keyring, a Keychain
+  prompt that was dismissed), FreeTunnel read the password as empty: the
+  editor opened without it, *Copy deep-link*, *Show QR code* and *Export .toml*
+  made a config that could not connect, a connect said "Config has no
+  password", and a subscription update went ahead without it. Now
+  each of these stops and says the password could not be read, and how to
+  unlock the store; nothing is written.
 - **A link's TLS profile is kept.** A link from FreeTunnel for Android, or from
   a TrustTunnel server, for a server set up for another TLS handshake than
   Chrome's (`tls_profile` such as `safari` or `firefox`) was added without it,
