@@ -684,6 +684,19 @@ public final class MainActivity extends Activity {
     private final List<Overlay> overlays = new ArrayList<>();
     private boolean pageBlocked;
 
+    // FLAG_SECURE is one flag on the window, and more than one card may want it (the editor shows the VPN password, the QR
+    // card a link that holds it). Each holder acquires it as its card opens and releases it as that card closes, so closing
+    // the top card does not take the protection from the one under it. Main thread only, as the overlays are; per
+    // instance, and a recreated activity starts its window, and its count, from nothing.
+    private int secureWindowHolders;
+    private void secureWindowAcquire() {
+        if (secureWindowHolders++ == 0) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private void secureWindowRelease() {
+        if (secureWindowHolders == 0) return;
+        if (--secureWindowHolders == 0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
     private final class Overlay {
         final String name;
         final OverlayLayer.Kind kind;
@@ -1970,10 +1983,14 @@ public final class MainActivity extends Activity {
         scroll.setFocusable(false);
         scroll.addView(box);
         card.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        // The code carries the VPN password, as the link does: no screenshot, screen recording or recents thumbnail of it.
+        // Another phone's camera reads the screen itself, which FLAG_SECURE leaves alone.
+        secureWindowAcquire();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Overlay overlay = showOverlay("qr", OverlayLayer.Kind.CARD, card, null, () -> {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             code.setImageDrawable(null);
+            secureWindowRelease();
         });
         shown[0] = overlay;
         overlay.width(dp(420));
@@ -2499,11 +2516,11 @@ public final class MainActivity extends Activity {
         scroll.addView(form);
         card.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        secureWindowAcquire();
         Overlay overlay = showOverlay("editor", OverlayLayer.Kind.CARD, card, null, () -> {
             validationRequest++;
             certificateTarget = null;
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            secureWindowRelease();
         });
         shown[0] = overlay;
         overlay.width(dp(372));
