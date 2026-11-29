@@ -9,6 +9,12 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Domain rules hold whatever the letter case.** The VPN core compared names
+  exactly, so a name looked up as `Example.COM`, or as `example.com.` with the
+  root's dot (resolvers do both, some on purpose), did not match the rule for
+  `example.com`, and the connection took the other route: around the VPN in
+  *Through VPN* mode, or through it in *Bypass VPN* mode. Rules and names are
+  now compared as DNS compares them, on Windows, macOS and Linux.
 - **Windows: a launch while FreeTunnel is closing no longer gets lost.** A link
   or a second start that reached the app as it was quitting was tried once
   more and then dropped, so neither the old window nor a new one took it. It
