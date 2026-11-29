@@ -1025,6 +1025,25 @@ void TestAppStartup::aLaunchToAnInstanceThatIsQuittingStartsInstead()
 #endif
 }
 
+namespace {
+// A listener whose accepted sockets buffer little of what they are sent. On
+// Windows Qt reads an accepted pipe in the background, into a buffer with no
+// limit by default, so the whole message was drained before the peer aborted
+// and the sender rightly saw it as taken. The limit has to be set before the
+// socket gets its handle, as reading starts then.
+class SmallReadBufferServer : public QLocalServer
+{
+protected:
+    void incomingConnection(quintptr socketDescriptor) override
+    {
+        auto *socket = new QLocalSocket(this);
+        socket->setReadBufferSize(64 * 1024);
+        socket->setSocketDescriptor(socketDescriptor);
+        addPendingConnection(socket);
+    }
+};
+} // namespace
+
 void TestAppStartup::aLaunchRetriesRefusedConnections_data()
 {
     QTest::addColumn<bool>("listenerQuits");
@@ -1049,7 +1068,7 @@ void TestAppStartup::aLaunchRetriesRefusedConnections()
     std::atomic<bool> messagesArrived{true};
     std::atomic<int> connections{0};
     std::unique_ptr<QThread> instance(QThread::create([&] {
-        QLocalServer server;
+        SmallReadBufferServer server;
         server.setSocketOptions(QLocalServer::UserAccessOption);
         if (!server.listen(name))
             return;
