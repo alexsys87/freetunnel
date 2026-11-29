@@ -1,0 +1,122 @@
+diff --git a/net/src/os_tunnel_linux.cpp b/net/src/os_tunnel_linux.cpp
+index b6caa38..72eb1c3 100644
+--- a/net/src/os_tunnel_linux.cpp
++++ b/net/src/os_tunnel_linux.cpp
+@@ -26,6 +26,38 @@ static std::string bypass_rule(std::string_view family, std::string_view verb, s
+     return AG_FMT("ip {}rule {} prio 30800 {}sport {} lookup main", family, verb, g_bypass_proto, ports);
+ }
+ 
++// Added by FreeTunnel: the replies of every connection this machine accepted from
++// outside the tunnel leave by the route they came in on, whatever the port, TCP or
++// UDP. The source-port rules above cover only the SSH and VNC ports, TCP only, and
++// send every other server's replies into the tunnel, where they are lost; they also
++// let an outgoing connection from a low source port go around the tunnel. Instead,
++// nftables marks a reply (conntrack's direction) with one bit of the packet mark,
++// other bits left alone, and a rule above the tunnel's sends what carries it to the
++// main table.
++//
++// UDP chooses its source address at its first route lookup, before conntrack has
++// a say, so a listener on 0.0.0.0 would answer from the tunnel's address. So UDP
++// from this machine is looked up in main first (UDP_INITIAL_RULE), and OUTPUT
++// marks every UDP packet that is not a reply with a second bit, which re-routes it
++// into the tunnel's table: the reply keeps its socket's address, and anything else
++// still goes through the tunnel.
++//
++// Without nftables, or an `ip rule` that understands ipproto, the source-port
++// rules are kept, as before. (From dimmmmmmmer/freetunnel's patches 05 and 10.)
++static constexpr std::string_view REPLY_MARK = "0x00800000/0x00800000";
++static constexpr std::string_view UDP_INITIAL_RULE =
++        "prio 30800 iif lo ipproto udp fwmark 0x00000000/0x00400000 lookup main";
++static constexpr std::string_view REPLY_TABLE = "inet freetunnel_reply";
++static constexpr std::string_view REPLY_RULESET = R"nft(
++add table inet freetunnel_reply
++add chain inet freetunnel_reply output { type route hook output priority mangle; policy accept; }
++add rule inet freetunnel_reply output meta l4proto { tcp, udp } ct direction reply counter meta mark set meta mark | 0x00800000
++add rule inet freetunnel_reply output meta l4proto udp ct direction reply return
++add rule inet freetunnel_reply output meta l4proto udp counter meta mark set meta mark | 0x00400000
++)nft";
++// Whether setup_routes() installed the marking; otherwise the source-port rules.
++static bool g_reply_marking = false;
++
+ static bool sys_cmd_bool(std::string cmd) {
+     cmd += " 2>&1";
+     dbglog(logger, "{} {}", (geteuid() == 0) ? '#' : '$', cmd);
+@@ -261,6 +293,30 @@ bool ag::VpnLinuxTunnel::setup_routes(int16_t table_id) {
+ 
+     std::string table_name = m_sport_supported ? std::to_string(table_id) : "main";
+ 
++    // Before any traffic is sent to the TUN. A table a session that ended
++    // uncleanly left is replaced, so that its rules are not doubled.
++    g_reply_marking = false;
++    if (m_sport_supported && !g_bypass_proto.empty() && (!ipv4_routes.empty() || !ipv6_routes.empty())) {
++        sys_cmd_netns_ignore_errors(m_netns, AG_FMT("nft delete table {}", REPLY_TABLE));
++        g_reply_marking = sys_cmd_netns(m_netns, "nft " + ag::utils::escape_argument_for_shell(REPLY_RULESET));
++        if (!g_reply_marking) {
++            warnlog(logger, "nftables is not available: only SSH and VNC servers on this machine can answer from "
++                            "outside the tunnel");
++        }
++    }
++    // The rules that put a family's traffic into the tunnel's table, with the ones
++    // that keep this machine's replies out of it.
++    auto add_family_rules = [&](std::string_view family) {
++        if (g_reply_marking) {
++            return sys_cmd_netns(m_netns, AG_FMT("ip {}rule add prio 30799 fwmark {} lookup main", family, REPLY_MARK))
++                    && sys_cmd_netns(m_netns, AG_FMT("ip {}rule add prio 30801 lookup {}", family, table_id))
++                    && sys_cmd_netns(m_netns, AG_FMT("ip {}rule add {}", family, UDP_INITIAL_RULE));
++        }
++        return sys_cmd_netns(m_netns, bypass_rule(family, "add", PRIVILEGED_PORTS))
++                && sys_cmd_netns(m_netns, bypass_rule(family, "add", VNC_PORTS))
++                && sys_cmd_netns(m_netns, AG_FMT("ip {}rule add prio 30801 lookup {}", family, table_id));
++    };
++
+     // Added by FreeTunnel: with no IPv6 address on the tunnel its IPv6 routes
+     // cannot be installed, and dropping them left every IPv6 connection on the
+     // physical interface. Where the routes live in our own table, they are
+@@ -275,9 +331,7 @@ bool ag::VpnLinuxTunnel::setup_routes(int16_t table_id) {
+                                      AG_FMT("ip -6 ro add blackhole {} table {}", route.to_string(), table_name))
+                         || blackholed;
+             }
+-            blackholed = blackholed && sys_cmd_netns(m_netns, bypass_rule("-6 ", "add", PRIVILEGED_PORTS))
+-                    && sys_cmd_netns(m_netns, bypass_rule("-6 ", "add", VNC_PORTS))
+-                    && sys_cmd_netns(m_netns, AG_FMT("ip -6 rule add prio 30801 lookup {}", table_id));
++            blackholed = blackholed && add_family_rules("-6 ");
+         }
+         if (blackholed) {
+             warnlog(logger, "No IPv6 address on the tunnel: IPv6 to the included routes is blocked");
+@@ -320,19 +374,11 @@ bool ag::VpnLinuxTunnel::setup_routes(int16_t table_id) {
+ 
+     // Apply routing rules (in netns if specified)
+     if (m_sport_supported) {
+-        if (!ipv4_routes.empty()) {
+-            if (!sys_cmd_netns(m_netns, bypass_rule("", "add", PRIVILEGED_PORTS))
+-                    || !sys_cmd_netns(m_netns, bypass_rule("", "add", VNC_PORTS))
+-                    || !sys_cmd_netns(m_netns, AG_FMT("ip rule add prio 30801 lookup {}", table_id))) {
+-                return false;
+-            }
++        if (!ipv4_routes.empty() && !add_family_rules("")) {
++            return false;
+         }
+-        if (!ipv6_routes.empty()) {
+-            if (!sys_cmd_netns(m_netns, bypass_rule("-6 ", "add", PRIVILEGED_PORTS))
+-                    || !sys_cmd_netns(m_netns, bypass_rule("-6 ", "add", VNC_PORTS))
+-                    || !sys_cmd_netns(m_netns, AG_FMT("ip -6 rule add prio 30801 lookup {}", table_id))) {
+-                return false;
+-            }
++        if (!ipv6_routes.empty() && !add_family_rules("-6 ")) {
++            return false;
+         }
+     }
+     return true;
+@@ -398,6 +444,12 @@ void ag::VpnLinuxTunnel::teardown_routes(int16_t table_id) {
+ 
+     // Try to remove rules regardless of m_sport_supported (may exist from previous session)
+     sys_cmd_netns_ignore_errors(m_netns, AG_FMT("ip rule del prio 30801 lookup {}", table_id));
++    // The reply marking: its rules first, then the table that marks.
++    sys_cmd_netns_ignore_errors(m_netns, AG_FMT("ip rule del {}", UDP_INITIAL_RULE));
++    sys_cmd_netns_ignore_errors(m_netns, AG_FMT("ip -6 rule del {}", UDP_INITIAL_RULE));
++    sys_cmd_netns_ignore_errors(m_netns, AG_FMT("ip rule del prio 30799 fwmark {} lookup main", REPLY_MARK));
++    sys_cmd_netns_ignore_errors(m_netns, AG_FMT("ip -6 rule del prio 30799 fwmark {} lookup main", REPLY_MARK));
++    sys_cmd_netns_ignore_errors(m_netns, AG_FMT("nft delete table {}", REPLY_TABLE));
+     // The TCP-only rules of FreeTunnel's patch, then the ones a build without it may have left.
+     sys_cmd_netns_ignore_errors(m_netns, bypass_rule("", "del", PRIVILEGED_PORTS));
+     sys_cmd_netns_ignore_errors(m_netns, bypass_rule("", "del", VNC_PORTS));
