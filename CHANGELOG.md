@@ -15,6 +15,11 @@ compare link at the bottom of its release notes.
   `example.com`, and the connection took the other route: around the VPN in
   *Through VPN* mode, or through it in *Bypass VPN* mode. Rules and names are
   now compared as DNS compares them, on Windows, macOS and Linux.
+- **Windows: a launch while FreeTunnel is closing no longer gets lost.** A link
+  or a second start that reached the app as it was quitting was tried once
+  more and then dropped, so neither the old window nor a new one took it. It
+  is now tried again for a few seconds, until the closing app is gone and the
+  new one starts.
 - **Masks of one label, such as `*.ru` and `*.su`, are split-tunnel rules.**
   The VPN core matches every name under such a mask, but the Split tunnelling
   page refused it. A bare `ru` is still refused.
