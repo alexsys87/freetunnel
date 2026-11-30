@@ -9,6 +9,18 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **A site behind a shared address goes the way its own rule says.** Sites on
+  a CDN or a shared hosting often share an IP address. FreeTunnel remembered
+  the site name it last saw at an address and routed the next connection to
+  that address by it, without looking at the next connection's own name: a
+  site on the *Through VPN* list could go around the VPN because a bypassed
+  site on the same address had been opened before it, or the other way round.
+  Now a connection to a web port waits, before it reaches anywhere, for the
+  name it asks for, and is routed by that; the remembered name only routes a
+  connection that shows none. A connection its name sends through the VPN is
+  closed, never sent directly, if the VPN is down at that moment or cannot
+  carry its IPv6 address (the browser then falls back to IPv4); a direct IPv6
+  site works with an IPv4-only server. On Windows, macOS and Linux.
 - **Connections that go around the VPN survive its reconnecting.** When the
   connection to the server dropped and FreeTunnel reconnected, every open
   connection was closed, the ones routed around the VPN too: a download, an
