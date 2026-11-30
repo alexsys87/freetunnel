@@ -39,6 +39,7 @@
 #include "mock_core_controller.h"
 #include "qt_trusttunnel_client.h"
 #include "qt_trusttunnel_platform.h"
+#include "tun_address.h"
 
 using State = QtTrustTunnelClient::State;
 
@@ -166,6 +167,8 @@ private slots:
     void anEditThatChangesNothingLeavesTheSessionAlone();
     void theStunPolicyFollowsTheSettingAndTheMode();
     void theStunPolicyReachesTheCoreConfigAndTheSession();
+    void theTunnelAddressIsRandomPrivateAndClearOfTheNetworksInUse();
+    void eachSessionGetsItsOwnTunnelAddress();
     void splitRoutingChangesTheSessionInOneStep();
     void theCoreAndTheProgramRulesShareOneVersion();
     void anEditMadeWhileTheSessionIsBuiltReachesItOnceBuilt();
@@ -1253,6 +1256,66 @@ void TestQtTrustTunnelClient::theStunPolicyReachesTheCoreConfigAndTheSession()
     beginConnect();
     QTRY_VERIFY_WITH_TIMEOUT(ctl.coreConfigCaptureCount() > captures, kLongWaitMs);
     QCOMPARE(ctl.lastCoreConfig().stun_policy, int(ag::VPN_STUN_BLOCK_OUTSIDE_VPN));
+}
+
+// The tunnel's own addresses (vpn/tun_address.h): in 10.0.0.0/8 past its
+// crowded start and in fd00::/8, never inside a network in use, and none at all
+// (the core's own) when every candidate is taken.
+void TestQtTrustTunnelClient::theTunnelAddressIsRandomPrivateAndClearOfTheNetworksInUse()
+{
+    namespace ta = freetunnel::tun_address;
+    QRandomGenerator rng(20261130);
+    const QList<ta::Subnet> inUse{{QHostAddress(QStringLiteral("10.20.0.0")), 14},
+                                  {QHostAddress(QStringLiteral("fd12::")), 16}};
+    for (int i = 0; i < 2000; ++i) {
+        const QHostAddress v4(ta::pickIpv4(inUse, rng));
+        QCOMPARE(v4.protocol(), QAbstractSocket::IPv4Protocol);
+        QVERIFY(v4.isInSubnet(QHostAddress(QStringLiteral("10.16.0.0")), 12)
+                || v4.isInSubnet(QHostAddress(QStringLiteral("10.32.0.0")), 11)
+                || v4.isInSubnet(QHostAddress(QStringLiteral("10.64.0.0")), 10)
+                || v4.isInSubnet(QHostAddress(QStringLiteral("10.128.0.0")), 9));
+        QVERIFY2(!v4.isInSubnet(QHostAddress(QStringLiteral("10.20.0.0")), 14), qPrintable(v4.toString()));
+        const quint32 last = v4.toIPv4Address() & 0xffu;
+        QVERIFY(last >= 2 && last <= 253);
+        QVERIFY((v4.toIPv4Address() >> 16 & 0xffu) <= 254);
+
+        const QHostAddress v6(ta::pickIpv6(inUse, rng));
+        QCOMPARE(v6.protocol(), QAbstractSocket::IPv6Protocol);
+        QVERIFY(v6.isInSubnet(QHostAddress(QStringLiteral("fd00::")), 8));
+        QVERIFY2(!v6.isInSubnet(QHostAddress(QStringLiteral("fd12::")), 16), qPrintable(v6.toString()));
+        QVERIFY(v6.toIPv6Address()[15] != 0);
+    }
+    const QList<ta::Subnet> everything{{QHostAddress(QStringLiteral("10.0.0.0")), 8},
+                                       {QHostAddress(QStringLiteral("fd00::")), 8}};
+    QVERIFY(ta::pickIpv4(everything, rng).isEmpty());
+    QVERIFY(ta::pickIpv6(everything, rng).isEmpty());
+    // The networks this computer is on are what the picker is kept clear of:
+    // loopback is up everywhere.
+    const QList<ta::Subnet> here = ta::subnetsInUse();
+    QVERIFY(ta::isInUse(QHostAddress(QStringLiteral("127.0.0.1")), here));
+}
+
+// Each session is built with addresses of its own: none is the core's fixed one,
+// and two sessions do not share them.
+void TestQtTrustTunnelClient::eachSessionGetsItsOwnTunnelAddress()
+{
+    auto &ctl = mockcore::Controller::instance();
+    beginConnect();
+    QTRY_VERIFY(ctl.lastCoreConfig().captured);
+    const mockcore::CoreConfigSnapshot first = ctl.lastCoreConfig();
+    const QHostAddress v4(QString::fromStdString(first.tun_ipv4_address));
+    const QHostAddress v6(QString::fromStdString(first.tun_ipv6_address));
+    QVERIFY2(v4.isInSubnet(QHostAddress(QStringLiteral("10.0.0.0")), 8), first.tun_ipv4_address.c_str());
+    QVERIFY2(v6.isInSubnet(QHostAddress(QStringLiteral("fd00::")), 8), first.tun_ipv6_address.c_str());
+
+    requestDisconnect();
+    QTRY_COMPARE_WITH_TIMEOUT(m_lastState, State::Disconnected, kLongWaitMs);
+    const int captures = ctl.coreConfigCaptureCount();
+    beginConnect();
+    QTRY_VERIFY_WITH_TIMEOUT(ctl.coreConfigCaptureCount() > captures, kLongWaitMs);
+    const mockcore::CoreConfigSnapshot second = ctl.lastCoreConfig();
+    QVERIFY(second.tun_ipv4_address != first.tun_ipv4_address);
+    QVERIFY(second.tun_ipv6_address != first.tun_ipv6_address);
 }
 
 void TestQtTrustTunnelClient::anEditThatChangesNothingLeavesTheSessionAlone()

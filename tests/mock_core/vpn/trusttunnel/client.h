@@ -157,6 +157,8 @@ private:
         snap.client_random_mask = cfg.location.client_random_mask;
         snap.killswitch_enabled = cfg.killswitch_enabled;
         snap.stun_policy = static_cast<int>(cfg.stun_policy);
+        snap.tun_ipv4_address = cfg.tun_ipv4_address;
+        snap.tun_ipv6_address = cfg.tun_ipv6_address;
         snap.mode = static_cast<int>(cfg.mode);
         snap.loglevel = static_cast<int>(cfg.loglevel);
         snap.exclusions = cfg.exclusions;

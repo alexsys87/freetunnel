@@ -16,6 +16,11 @@ compare link at the bottom of its release notes.
   such requests into the VPN or blocks them. *Automatic*, the default, sends
   them through the VPN in *Bypass VPN* mode and by the route in *Through VPN*
   mode. Program rules still win. On Windows, macOS and Linux.
+- **The tunnel's own address no longer names the VPN.** The VPN core gave its
+  network interface 172.16.219.2 and fd01::2 on every computer, addresses a
+  page that sees local ones (WebRTC, once allowed the camera or microphone)
+  can recognise. Each session now takes a random private address instead, clear
+  of the networks the computer is on. On Windows, macOS and Linux.
 
 ## 1.5.1
 

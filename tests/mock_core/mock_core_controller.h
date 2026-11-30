@@ -42,6 +42,8 @@ struct CoreConfigSnapshot {
     bool captured = false; // false until a core client was actually built
     bool killswitch_enabled = false;
     int stun_policy = -1; // ag::VpnStunPolicy
+    std::string tun_ipv4_address; // the tunnel interface's own, "" for the core's
+    std::string tun_ipv6_address;
     int mode = -1;     // ag::VpnMode
     int loglevel = -1; // ag::LogLevel
     // The endpoint's TLS settings, as ag::TrustTunnelConfig::location has them.

@@ -1,6 +1,7 @@
 // cppcheck-suppress-file missingIncludeSystem
 #include "qt_trusttunnel_client.h"
 #include "qt_trusttunnel_platform.h"
+#include "tun_address.h"
 
 #include "net/network_manager.h"
 
@@ -309,6 +310,10 @@ QtTrustTunnelClient::AttemptPtr QtTrustTunnelClient::prepareAttempt(quint64 atte
     m_winPhysicalIfIndex.store(ifIndex);
     ctx->boundIf = ifIndex != 0 ? std::to_string(ifIndex) : std::string{};
 #endif
+    // The tunnel's own addresses for this session (vpn/tun_address.h), picked
+    // clear of every network this computer is on now; outside the lock, since
+    // listing the interfaces asks the system.
+    const QList<freetunnel::tun_address::Subnet> subnetsInUse = freetunnel::tun_address::subnetsInUse();
     {
         // Take the config out under the lock: the GUI's setKillSwitch /
         // split-rule setters write into the same optional from this thread, and
@@ -337,6 +342,10 @@ QtTrustTunnelClient::AttemptPtr QtTrustTunnelClient::prepareAttempt(quint64 atte
             std::lock_guard<std::mutex> rulesLock(m_appRules->mutex);
             m_config->routing_generation = m_appRules->generation;
         }
+        m_config->tun_ipv4_address =
+                freetunnel::tun_address::pickIpv4(subnetsInUse, *QRandomGenerator::system()).toStdString();
+        m_config->tun_ipv6_address =
+                freetunnel::tun_address::pickIpv6(subnetsInUse, *QRandomGenerator::system()).toStdString();
         ctx->routing = Routing{m_config->mode, m_config->exclusions, m_config->routing_generation};
         ctx->config = std::move(*m_config);
         m_config.reset();
