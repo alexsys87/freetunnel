@@ -9,6 +9,15 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **Connections that go around the VPN survive its reconnecting.** When the
+  connection to the server dropped and FreeTunnel reconnected, every open
+  connection was closed, the ones routed around the VPN too: a download, an
+  SSH session or a call to a site on the bypass list broke for nothing. Now
+  only the connections that went through the VPN are closed; the others carry
+  on, and a direct connection still opening finishes opening. When the
+  computer's own network changes (another Wi-Fi, a cable), every connection
+  is still reset, so that applications reconnect at once. On Windows, macOS
+  and Linux.
 - **An application cannot slip around the VPN while you edit the rules.** The
   programs' rules and the mode and address rules are applied in two places,
   and an edit reached them one after the other: a connection a program opened

@@ -430,9 +430,9 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-nine: three in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), two in its routing (`core/`), and one in both the routing and the
-wrapper:
+ten: three in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), three in its routing (`core/`), and one in both the routing and
+the wrapper:
 
 | Patch | What it adds |
 | --- | --- |
@@ -444,6 +444,7 @@ wrapper:
 | `06-direct-dns-during-reconnect.patch` | While the endpoint reconnects, DNS for names routed around the VPN keeps working, kill switch or not, and an application's DNS connection is not closed with the endpoint; names routed through the VPN still fail closed |
 | `07-scope-tls-session-cache.patch` | TLS session resumption is kept to the server configuration a session was made with: a new connect, another server or another certificate policy starts a full handshake, which verifies the certificate; recovery within the same configuration may still resume |
 | `08-linux-incoming-replies.patch` | Linux: with nftables, the replies of every connection this machine accepted from outside the tunnel, any port, TCP and UDP, leave the way they came, and no outgoing traffic goes around the tunnel by its source port; without nftables, 04's rules stay |
+| `09-preserve-direct-recovery.patch` | While the endpoint reconnects, connections routed around the VPN, established or still opening, stay open instead of being closed with the endpoint's; after the system's network changes, they are reset as before |
 | `10-versioned-routing-updates.patch` | Live split-tunnelling edits carry a version, and so does each per-application decision: the core completes only a decision made under the version it has, so a connection decided by the rules before or after an edit is rejected rather than routed by half of it; an edit of the program rules alone still resets no connection |
 
 Rules:
