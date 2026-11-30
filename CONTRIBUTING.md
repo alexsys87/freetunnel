@@ -430,9 +430,9 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-eleven: three in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), four in its routing (`core/`), and one in both the routing and
-the wrapper:
+twelve: three in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), four in its routing (`core/`), one in both the routing and the
+wrapper, and one in both the routing and the network layer:
 
 | Patch | What it adds |
 | --- | --- |
@@ -447,6 +447,7 @@ the wrapper:
 | `09-preserve-direct-recovery.patch` | While the endpoint reconnects, connections routed around the VPN, established or still opening, stay open instead of being closed with the endpoint's; after the system's network changes, they are reset as before |
 | `10-versioned-routing-updates.patch` | Live split-tunnelling edits carry a version, and so does each per-application decision: the core completes only a decision made under the version it has, so a connection decided by the rules before or after an edit is rejected rather than routed by half of it; an edit of the program rules alone still resets no connection |
 | `11-route-by-own-hostname.patch` | A TCP connection on a scannable port, with domain rules in the list, is accepted locally and opens neither route until it shows its own host name (SNI, HTTP Host), which routes it; a host name cached from another connection to the same address only makes it a suspect, and routes it only if it shows none. The route its name selects must be connected and carry its address family, or it is closed, never sent the other way |
+| `12-hostname-routing-recovery.patch` | What 11's local accept needs around it: a TCP connection accepted locally that sends nothing within 10 seconds (a protocol where the server speaks first) is closed, with a log line saying to give it an IP or application rule; an IPv6 one is accepted 650 ms late when the route it is likely to take cannot carry IPv6, or is the direct one on an adapter whose IPv6 the system reports limited (`vpn_network_manager_set_limited_ipv6_interface()`; on Linux the client asks NetworkManager), so that a dual-stack application's IPv4 attempt can win; one whose name has chosen the direct route finishes moving to it while the endpoint reconnects; and a connection moving to another route is closed with that move when it fails or the application closes it, on both sides |
 
 Rules:
 

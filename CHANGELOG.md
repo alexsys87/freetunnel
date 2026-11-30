@@ -21,6 +21,25 @@ compare link at the bottom of its release notes.
   closed, never sent directly, if the VPN is down at that moment or cannot
   carry its IPv6 address (the browser then falls back to IPv4); a direct IPv6
   site works with an IPv4-only server. On Windows, macOS and Linux.
+- **A connection waiting to be routed by its site name no longer hangs or
+  breaks dual-stack applications.** Following the fix above, FreeTunnel
+  accepts a connection to a web port itself and waits for the site name it
+  asks for. Three cases needed more care:
+  - A program that waits for the server to speak first (rare on web ports)
+    waited for ever. Now such a connection is closed after 10 seconds, and the
+    log says to give the address or the program a rule of its own.
+  - A program that tries IPv6 first and falls back to IPv4, as browsers and
+    Docker do, could get an IPv6 connection that then failed, because the way
+    it was going to take had no working IPv6, and never tried IPv4. Now
+    FreeTunnel accepts such an IPv6 connection 0.65 seconds late when that way
+    cannot carry IPv6, or, on Linux, when NetworkManager says this network's
+    IPv6 is limited: the program's IPv4 attempt then wins.
+  - A connection whose name had already sent it around the VPN, still opening
+    when the VPN reconnected, was closed. Now it finishes opening.
+
+  And when a connection moving to its final route fails, or the program closes
+  it meanwhile, both of its halves are closed; one could stay behind. On
+  Windows, macOS and Linux.
 - **Connections that go around the VPN survive its reconnecting.** When the
   connection to the server dropped and FreeTunnel reconnected, every open
   connection was closed, the ones routed around the VPN too: a download, an
