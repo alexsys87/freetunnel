@@ -430,8 +430,8 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-fifteen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), four in its routing (`core/`), three in both the routing and the
+sixteen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), five in its routing (`core/`), three in both the routing and the
 wrapper, and one in both the routing and the network layer:
 
 | Patch | What it adds |
@@ -451,6 +451,7 @@ wrapper, and one in both the routing and the network layer:
 | `13-stun-policy.patch` | A STUN policy (`VpnStunPolicy`, `vpn_set_stun_policy()`, taken live): a UDP flow the routing sends directly, not an application rule, whose first datagram is a STUN message (RFC 5389's magic cookie, on any port) is moved into the VPN, or refused as unreachable, so that WebRTC cannot learn the real address from a STUN server; with the VPN down it is closed, never sent directly |
 | `14-tun-address.patch` | The embedder can give the tunnel interface its own addresses (`tun_ipv4_address`, `tun_ipv6_address`) instead of the core's 172.16.219.2 and fd01::2, the same on every machine; the client picks random ones in 10.0.0.0/8 and fd00::/8 for each session, clear of the networks in use (`include/vpn/tun_address.h`) |
 | `15-dns-through-vpn.patch` | `VpnSettings.dns_through_vpn` and `vpn_set_dns_through_vpn()`, taken live: every name an application asks for is resolved as a VPN name, through the VPN while the endpoint is up and under the kill switch while it is not, whichever way the rules then route its traffic |
+| `16-general-mode-vpn-route-first.patch` | Narrows 11 to selective mode: in general mode, where the default route is the VPN, a connection is opened there at once rather than accepted locally, so a destination the VPN server cannot reach is refused while the application connects and it tries the site's next address; a host name cached for the address no longer sends it directly, and its own excluded name still moves it |
 
 Rules:
 

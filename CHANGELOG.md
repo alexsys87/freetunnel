@@ -28,6 +28,18 @@ compare link at the bottom of its release notes.
   can recognise. Each session now takes a random private address instead, clear
   of the networks the computer is on. On Windows, macOS and Linux.
 
+### Fixed
+
+- **Sites open again in the modes that send everything through the VPN.**
+  Since 1.5.1, in *Bypass VPN* mode and with the geo lists, some sites
+  (myip.com among them) failed with ERR_CONNECTION_RESET: FreeTunnel accepted
+  each web connection itself before choosing its route, so when the VPN
+  server could not reach one of a site's addresses the browser was cut off
+  instead of trying the next one. In these modes connections go to the VPN
+  at once again, as in 1.5.0. *Through VPN* mode keeps waiting for the site's
+  name, so that a site on its list is never reached directly. On Windows,
+  macOS and Linux.
+
 ## 1.5.1
 
 ### Highlights
