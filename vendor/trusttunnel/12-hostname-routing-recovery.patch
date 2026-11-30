@@ -326,10 +326,10 @@ index 0496f17..024d86e 100644
          if (conn->flags.test(CONNF_LOOKINGUP_DOMAIN)) {
              bool migrate_to_another_upstream = false;
 diff --git a/core/test/test_tunnel.cpp b/core/test/test_tunnel.cpp
-index ea9b02f..0c5ecb7 100644
+index ea9b02f..74cfed1 100644
 --- a/core/test/test_tunnel.cpp
 +++ b/core/test/test_tunnel.cpp
-@@ -272,6 +272,83 @@ TEST_F(TunnelTest, LocalhostConnection) {
+@@ -272,6 +272,86 @@ TEST_F(TunnelTest, LocalhostConnection) {
      ASSERT_GT(bypass_upstream->connections.size(), 0);
  }
  
@@ -401,9 +401,12 @@ index ea9b02f..0c5ecb7 100644
 +TEST_F(LimitedIpv6Test, LocalAddressesUdpAndNewUplinkKeepNormalTiming) {
 +    auto local = request("[fd00::1]:443");
 +    EXPECT_EQ(client_listener->connections[local].result, CCR_PASS);
++    // UDP is not accepted locally (patch 11): it opens the mode's default route, here the direct
++    // one, at once, and nothing holds it back.
 +    connection_protocol = IPPROTO_UDP;
-+    auto udp = request("[2001:db8::2]:443");
-+    EXPECT_EQ(client_listener->connections[udp].result, CCR_PASS);
++    const size_t bypasses = bypass_upstream->connections.size();
++    request("[2001:db8::2]:443");
++    EXPECT_EQ(bypasses + 1, bypass_upstream->connections.size());
 +    connection_protocol = IPPROTO_TCP;
 +    vpn_network_manager_set_outbound_interface(43);
 +    auto healthy = request("[2001:db8::3]:443");
@@ -413,7 +416,7 @@ index ea9b02f..0c5ecb7 100644
  class MigrationTest : public TunnelTest {
  public:
      uint64_t client_id = NON_ID;
-@@ -342,8 +419,7 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
+@@ -342,8 +422,7 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
      // 4) Connection is closed during the migration
      tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_CLOSED, &client_id);
  
@@ -423,7 +426,7 @@ index ea9b02f..0c5ecb7 100644
      ASSERT_EQ(redirect_upstream->connections.end(),
              std::find(redirect_upstream->connections.begin(), redirect_upstream->connections.end(), redirect_id));
      ASSERT_EQ(bypass_upstream->last_send, 0);
-@@ -354,7 +430,8 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
+@@ -354,7 +433,8 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
  TEST_F(MigrationTest, ConnectionFailed) {
      // 4) Failed to connect to host directly
      ServerError err = {bypass_id, {ag::utils::AG_ECONNREFUSED, "refused"}};
@@ -433,7 +436,7 @@ index ea9b02f..0c5ecb7 100644
      ASSERT_EQ(redirect_upstream->connections.end(),
              std::find(redirect_upstream->connections.begin(), redirect_upstream->connections.end(), redirect_id));
      ASSERT_EQ(bypass_upstream->last_send, 0);
-@@ -362,6 +439,14 @@ TEST_F(MigrationTest, ConnectionFailed) {
+@@ -362,6 +442,14 @@ TEST_F(MigrationTest, ConnectionFailed) {
              std::find(bypass_upstream->connections.begin(), bypass_upstream->connections.end(), bypass_id));
  }
  
@@ -448,7 +451,7 @@ index ea9b02f..0c5ecb7 100644
  class TestFakeUpstream : public FakeUpstream {
  public:
      std::vector<uint64_t> closing_connections;
-@@ -1638,3 +1723,115 @@ TEST_P(FreeTunnelDirectRecovery, KeepsEstablishedDirectTrafficAcrossEndpointReco
+@@ -1638,3 +1726,115 @@ TEST_P(FreeTunnelDirectRecovery, KeepsEstablishedDirectTrafficAcrossEndpointReco
  
  INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelDirectRecovery,
          testing::Combine(testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool()));
