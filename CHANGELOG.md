@@ -5,50 +5,28 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
-## Unreleased
+## 1.5.1
 
-### Fixed
+### Highlights
+
+- Sites behind a shared address (a CDN, a hosting) are routed by their own
+  name, so a *Through VPN* site no longer goes around the VPN.
+- Connections that go around the VPN, and their DNS, keep working while the
+  VPN reconnects.
+- Linux: with nftables, servers on this machine answer on any port while the
+  VPN is on.
+- A new or changed config's certificate is always checked.
+- A locked keyring is no longer read as "no password".
+
+### Security
 
 - **A site behind a shared address goes the way its own rule says.** Sites on
-  a CDN or a shared hosting often share an IP address. FreeTunnel remembered
-  the site name it last saw at an address and routed the next connection to
-  that address by it, without looking at the next connection's own name: a
-  site on the *Through VPN* list could go around the VPN because a bypassed
-  site on the same address had been opened before it, or the other way round.
-  Now a connection to a web port waits, before it reaches anywhere, for the
-  name it asks for, and is routed by that; the remembered name only routes a
-  connection that shows none. A connection its name sends through the VPN is
-  closed, never sent directly, if the VPN is down at that moment or cannot
-  carry its IPv6 address (the browser then falls back to IPv4); a direct IPv6
-  site works with an IPv4-only server. On Windows, macOS and Linux.
-- **A connection waiting to be routed by its site name no longer hangs or
-  breaks dual-stack applications.** Following the fix above, FreeTunnel
-  accepts a connection to a web port itself and waits for the site name it
-  asks for. Three cases needed more care:
-  - A program that waits for the server to speak first (rare on web ports)
-    waited for ever. Now such a connection is closed after 10 seconds, and the
-    log says to give the address or the program a rule of its own.
-  - A program that tries IPv6 first and falls back to IPv4, as browsers and
-    Docker do, could get an IPv6 connection that then failed, because the way
-    it was going to take had no working IPv6, and never tried IPv4. Now
-    FreeTunnel accepts such an IPv6 connection 0.65 seconds late when that way
-    cannot carry IPv6, or, on Linux, when NetworkManager says this network's
-    IPv6 is limited: the program's IPv4 attempt then wins.
-  - A connection whose name had already sent it around the VPN, still opening
-    when the VPN reconnected, was closed. Now it finishes opening.
-
-  And when a connection moving to its final route fails, or the program closes
-  it meanwhile, both of its halves are closed; one could stay behind. On
-  Windows, macOS and Linux.
-- **Connections that go around the VPN survive its reconnecting.** When the
-  connection to the server dropped and FreeTunnel reconnected, every open
-  connection was closed, the ones routed around the VPN too: a download, an
-  SSH session or a call to a site on the bypass list broke for nothing. Now
-  only the connections that went through the VPN are closed; the others carry
-  on, and a direct connection still opening finishes opening. When the
-  computer's own network changes (another Wi-Fi, a cable), every connection
-  is still reset, so that applications reconnect at once. On Windows, macOS
-  and Linux.
+  a CDN or a shared hosting often share an IP address, and FreeTunnel routed a
+  connection by the site name last seen at its address, not by its own: a site
+  on the *Through VPN* list could go around the VPN. Now a connection to a web
+  port is routed by the name it asks for, before it reaches anywhere, and one
+  its name sends through the VPN is closed rather than sent directly while the
+  VPN is down. On Windows, macOS and Linux.
 - **An application cannot slip around the VPN while you edit the rules.** The
   programs' rules and the mode and address rules are applied in two places,
   and an edit reached them one after the other: a connection a program opened
@@ -57,6 +35,43 @@ compare link at the bottom of its release notes.
   Now an edit and every routing decision carry a version, and a connection
   decided under the version before or after the session's is refused; the
   program connects again a moment later, by the new rules. On Windows, macOS
+  and Linux.
+- **A new config's certificate is always checked.** The VPN core kept one
+  cache of TLS sessions for every server of the same name, and a resumed
+  session skips the certificate check. So after a config's certificate was
+  changed, or another config for the same server name was used, the first
+  handshake could resume a session of the old one, and the new certificate
+  pin was not checked. Each connect now starts its own cache, keyed by the
+  server's address too; reconnecting within the same session can still
+  resume. On Windows, macOS and Linux.
+- **Domain rules hold whatever the letter case.** The VPN core compared names
+  exactly, so a name looked up as `Example.COM`, or as `example.com.` with the
+  root's dot (resolvers do both, some on purpose), did not match the rule for
+  `example.com`, and the connection took the other route: around the VPN in
+  *Through VPN* mode, or through it in *Bypass VPN* mode. Rules and names are
+  now compared as DNS compares them, on Windows, macOS and Linux.
+
+### Fixed
+
+- **Connections waiting for their site name no longer hang or break
+  dual-stack programs.** Since FreeTunnel now accepts a web connection itself
+  until it shows its site name:
+  - one whose server speaks first is closed after 10 seconds, and the log says
+    to give the address or the program a rule of its own;
+  - an IPv6 one is accepted 0.65 seconds late when its route cannot carry IPv6,
+    or, on Linux, when NetworkManager reports this network's IPv6 as limited, so
+    that a browser's or Docker's IPv4 attempt wins;
+  - one already sent around the VPN finishes opening while the VPN reconnects;
+  - and when its move to the final route fails or is cancelled, both of its
+    halves are closed.
+- **Connections that go around the VPN survive its reconnecting.** When the
+  connection to the server dropped and FreeTunnel reconnected, every open
+  connection was closed, the ones routed around the VPN too: a download, an
+  SSH session or a call to a site on the bypass list broke for nothing. Now
+  only the connections that went through the VPN are closed; the others carry
+  on, and a direct connection still opening finishes opening. When the
+  computer's own network changes (another Wi-Fi, a cable), every connection
+  is still reset, so that applications reconnect at once. On Windows, macOS
   and Linux.
 - **Linux: servers on this machine answer while the VPN is on, and nothing
   goes around it by its source port.** Only SSH and VNC servers (TCP ports
@@ -68,14 +83,6 @@ compare link at the bottom of its release notes.
   in, on any port, TCP and UDP, and every other packet goes through the
   tunnel. Without nftables FreeTunnel keeps the old rules and says so in its
   log; the .deb package recommends it.
-- **A new config's certificate is always checked.** The VPN core kept one
-  cache of TLS sessions for every server of the same name, and a resumed
-  session skips the certificate check. So after a config's certificate was
-  changed, or another config for the same server name was used, the first
-  handshake could resume a session of the old one, and the new certificate
-  pin was not checked. Each connect now starts its own cache, keyed by the
-  server's address too; reconnecting within the same session can still
-  resume. On Windows, macOS and Linux.
 - **Sites that go around the VPN keep working while it reconnects.** With the
   kill switch on, every DNS query was dropped while FreeTunnel reconnected to
   the server, the ones for sites routed around the VPN too, so those stopped
@@ -84,12 +91,6 @@ compare link at the bottom of its release notes.
   the answers on their way. Now names routed around the VPN are still looked
   up directly, on the connections they were asked on; names routed through it
   wait for the VPN, as before. On Windows, macOS and Linux.
-- **Domain rules hold whatever the letter case.** The VPN core compared names
-  exactly, so a name looked up as `Example.COM`, or as `example.com.` with the
-  root's dot (resolvers do both, some on purpose), did not match the rule for
-  `example.com`, and the connection took the other route: around the VPN in
-  *Through VPN* mode, or through it in *Bypass VPN* mode. Rules and names are
-  now compared as DNS compares them, on Windows, macOS and Linux.
 - **Windows: a launch while FreeTunnel is closing no longer gets lost.** A link
   or a second start that reached the app as it was quitting was tried once
   more and then dropped, so neither the old window nor a new one took it. It
