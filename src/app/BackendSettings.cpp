@@ -72,6 +72,14 @@ void Backend::setKillSwitch(bool v) {
     reapplyIfConnected();
     emit settingsChanged();
 }
+// Travels like the kill switch, but needs no rebuilt session: the core takes it
+// live, for the flows opened from then on.
+void Backend::setStunPolicy(int v) {
+    if (v < 0 || v > 3 || m_settings.stun_policy == v) return;
+    m_settings.stun_policy = v; persistSettings();
+    m_client.setStunPolicy(v);
+    emit settingsChanged();
+}
 // Travels and applies exactly like the kill switch itself: the helper decides
 // what the core gets, and the ports are fixed when the tunnel is built, so a live
 // session is rebuilt with them.

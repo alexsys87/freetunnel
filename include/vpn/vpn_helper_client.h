@@ -70,6 +70,8 @@ public:
     // Whether the config's own kill-switch exceptions apply. The helper drops
     // them unless this says otherwise.
     void setKillSwitchPortsFromConfig(bool enabled);
+    // QtTrustTunnelClient::StunPolicySetting; taken live by a running session.
+    void setStunPolicy(int setting);
     void setLogLevel(const QString &level); // "warn"/"info"/… applied live, no reconnect
     void setSessionLogging(bool enabled);
 
@@ -172,6 +174,7 @@ private:
     // built in between for it to be wrong about.
     std::optional<SessionSettings> m_sessionBuiltWith;
     bool m_killSwitchPortsFromConfig = false;
+    int m_stunPolicy = 0;
     QString m_logLevel = QStringLiteral("warn");
     bool m_loggingEnabled = true;
     State m_state = State::Disconnected;

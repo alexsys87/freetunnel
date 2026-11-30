@@ -107,6 +107,14 @@ public:
                                                            std::string(exclusions), generation);
     }
 
+    // Mirrors vendor/trusttunnel/13-*.patch: a running session's STUN policy.
+    void set_stun_policy(VpnStunPolicy policy)
+    {
+        if (!m_running)
+            return;
+        mockcore::Controller::instance().onSetStunPolicy(m_id, static_cast<int>(policy));
+    }
+
     void notify_network_change(VpnNetworkState state)
     {
         mockcore::Controller::instance().onNetworkChange(m_id, state);
@@ -148,6 +156,7 @@ private:
         snap.client_random = cfg.location.client_random;
         snap.client_random_mask = cfg.location.client_random_mask;
         snap.killswitch_enabled = cfg.killswitch_enabled;
+        snap.stun_policy = static_cast<int>(cfg.stun_policy);
         snap.mode = static_cast<int>(cfg.mode);
         snap.loglevel = static_cast<int>(cfg.loglevel);
         snap.exclusions = cfg.exclusions;

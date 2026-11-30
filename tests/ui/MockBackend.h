@@ -39,6 +39,7 @@ class MockBackend : public QObject {
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY settingsChanged)
     Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY settingsChanged)
     Q_PROPERTY(bool killSwitch READ killSwitch WRITE setKillSwitch NOTIFY settingsChanged)
+    Q_PROPERTY(int stunPolicy READ stunPolicy WRITE setStunPolicy NOTIFY settingsChanged)
     Q_PROPERTY(bool killSwitchPortsFromConfig READ killSwitchPortsFromConfig WRITE
                        setKillSwitchPortsFromConfig NOTIFY settingsChanged)
     Q_PROPERTY(QObject *logModel READ logModel CONSTANT)
@@ -141,6 +142,14 @@ public:
     void setAutoConnect(bool v);
     bool killSwitch() const { return m_killSwitch; }
     void setKillSwitch(bool v);
+    int stunPolicy() const { return m_stunPolicy; }
+    void setStunPolicy(int v)
+    {
+        if (v < 0 || v > 3 || m_stunPolicy == v)
+            return;
+        m_stunPolicy = v;
+        emit settingsChanged();
+    }
     bool killSwitchPortsFromConfig() const { return m_killSwitchPortsFromConfig; }
     void setKillSwitchPortsFromConfig(bool v)
     {
@@ -500,6 +509,7 @@ private:
     bool m_autoConnect = false;
     bool m_killSwitch = false;
     bool m_killSwitchPortsFromConfig = false;
+    int m_stunPolicy = 0;
     bool m_loggingEnabled = true;
     QString m_activeConfigProfile = QStringLiteral("Default");
     QString m_updateState;

@@ -266,6 +266,7 @@ void QtTrustTunnelClient::setConfigLocked(ag::TrustTunnelConfig config) {
     // Routing policy: general = bypass the exclusions, selective = route only them.
     m_config->mode = m_selectiveMode ? ag::VPN_MODE_SELECTIVE : ag::VPN_MODE_GENERAL;
     m_config->killswitch_enabled = m_killSwitch;
+    m_config->stun_policy = effectiveStunPolicy(m_stunPolicy, m_selectiveMode);
     applyKillSwitchPortsToConfigLocked();
 }
 
@@ -328,6 +329,7 @@ void QtTrustTunnelClient::setVpnMode(bool selective) {
         }
     }
     applyRoutingToSession();
+    applyStunPolicyToSession(); // automatic follows the mode
 }
 
 void QtTrustTunnelClient::setAppRules(const QStringList &rules) {
@@ -448,6 +450,7 @@ void QtTrustTunnelClient::setSplitRouting(const QStringList &domains, bool selec
         }
     }
     applyRoutingToSession();
+    applyStunPolicyToSession(); // automatic follows the mode
 }
 
 void QtTrustTunnelClient::applyRoutingToSession() {
@@ -499,6 +502,54 @@ void QtTrustTunnelClient::setKillSwitch(bool enabled) {
     m_killSwitch = enabled;
     if (m_config.has_value())
         m_config->killswitch_enabled = enabled;
+}
+
+ag::VpnStunPolicy QtTrustTunnelClient::effectiveStunPolicy(int setting, bool selective) {
+    switch (setting) {
+    case StunByRoute:
+        return ag::VPN_STUN_BY_ROUTE;
+    case StunThroughVpn:
+        return ag::VPN_STUN_THROUGH_VPN;
+    case StunBlockOutsideVpn:
+        return ag::VPN_STUN_BLOCK_OUTSIDE_VPN;
+    default: // StunAutomatic, and anything a newer or damaged settings file says
+        return selective ? ag::VPN_STUN_BY_ROUTE : ag::VPN_STUN_THROUGH_VPN;
+    }
+}
+
+void QtTrustTunnelClient::setStunPolicy(int setting) {
+    // On this thread, which owns m_client; see applyStunPolicyToSession().
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, setting]() { setStunPolicy(setting); }, Qt::QueuedConnection);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(m_configMutex);
+        m_stunPolicy = setting;
+        if (m_config.has_value())
+            m_config->stun_policy = effectiveStunPolicy(m_stunPolicy, m_selectiveMode);
+    }
+    applyStunPolicyToSession();
+}
+
+void QtTrustTunnelClient::applyStunPolicyToSession() {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this]() { applyStunPolicyToSession(); }, Qt::QueuedConnection);
+        return;
+    }
+    if (!m_client)
+        return; // the next session is built from the working set, which has it
+    ag::VpnStunPolicy wanted = ag::VPN_STUN_BY_ROUTE;
+    {
+        std::lock_guard<std::mutex> lk(m_configMutex);
+        wanted = effectiveStunPolicy(m_stunPolicy, m_selectiveMode);
+    }
+    if (m_sessionStunPolicy == wanted)
+        return;
+    // Outside the lock, as for the routing: m_configMutex is never held across a
+    // call into the core.
+    m_client->set_stun_policy(wanted);
+    m_sessionStunPolicy = wanted;
 }
 
 void QtTrustTunnelClient::setKillSwitchPortsFromConfig(bool enabled) {

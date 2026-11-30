@@ -41,6 +41,7 @@ namespace mockcore {
 struct CoreConfigSnapshot {
     bool captured = false; // false until a core client was actually built
     bool killswitch_enabled = false;
+    int stun_policy = -1; // ag::VpnStunPolicy
     int mode = -1;     // ag::VpnMode
     int loglevel = -1; // ag::LogLevel
     // The endpoint's TLS settings, as ag::TrustTunnelConfig::location has them.
@@ -102,6 +103,7 @@ public:
         ag::g_mockActiveIf.store(0);
         ag::g_mockActiveIfLooks.store(0);
         m_updates.clear();
+        m_stunPolicies.clear();
         m_updateHook = nullptr;
     }
 
@@ -466,6 +468,19 @@ public:
         dumpExclusionsUpdate(update, count);
     }
 
+    // TrustTunnelClient::set_stun_policy() on a running session, in order.
+    void onSetStunPolicy(uint64_t id, int policy)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_stunPolicies.emplace_back(id, policy);
+    }
+
+    std::vector<std::pair<uint64_t, int>> stunPolicies()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_stunPolicies;
+    }
+
     // Called by the mock ag::TrustTunnelClient constructor, i.e. at the exact
     // moment the config crosses into the core.
     void recordCoreConfig(CoreConfigSnapshot snap)
@@ -634,6 +649,7 @@ private:
     std::string m_lastVerifiedChain;
     int m_verifyCalls = 0;
     std::vector<ExclusionsUpdate> m_updates;
+    std::vector<std::pair<uint64_t, int>> m_stunPolicies;
     std::function<void(uint64_t)> m_updateHook;
 };
 

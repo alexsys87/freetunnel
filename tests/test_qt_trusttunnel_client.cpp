@@ -164,6 +164,8 @@ private slots:
     void offlineLooksKeepThePace();
     void aRuleEditReachesTheRunningSessionWithoutANewOne();
     void anEditThatChangesNothingLeavesTheSessionAlone();
+    void theStunPolicyFollowsTheSettingAndTheMode();
+    void theStunPolicyReachesTheCoreConfigAndTheSession();
     void splitRoutingChangesTheSessionInOneStep();
     void theCoreAndTheProgramRulesShareOneVersion();
     void anEditMadeWhileTheSessionIsBuiltReachesItOnceBuilt();
@@ -1195,6 +1197,64 @@ void TestQtTrustTunnelClient::aRuleEditReachesTheRunningSessionWithoutANewOne()
 // of the program rules alone goes to the core with the same mode and list and a
 // new version (vendor/trusttunnel/10-*.patch), which the core takes without
 // resetting a connection: only a new mode or list does that.
+// Automatic is "through the VPN" in general mode and "by the route" in selective
+// mode; an explicit choice is what it says; anything else a settings file holds
+// reads as automatic.
+void TestQtTrustTunnelClient::theStunPolicyFollowsTheSettingAndTheMode()
+{
+    using C = QtTrustTunnelClient;
+    QCOMPARE(C::effectiveStunPolicy(C::StunAutomatic, false), ag::VPN_STUN_THROUGH_VPN);
+    QCOMPARE(C::effectiveStunPolicy(C::StunAutomatic, true), ag::VPN_STUN_BY_ROUTE);
+    for (bool selective : {false, true}) {
+        QCOMPARE(C::effectiveStunPolicy(C::StunByRoute, selective), ag::VPN_STUN_BY_ROUTE);
+        QCOMPARE(C::effectiveStunPolicy(C::StunThroughVpn, selective), ag::VPN_STUN_THROUGH_VPN);
+        QCOMPARE(C::effectiveStunPolicy(C::StunBlockOutsideVpn, selective), ag::VPN_STUN_BLOCK_OUTSIDE_VPN);
+        QCOMPARE(C::effectiveStunPolicy(42, selective), C::effectiveStunPolicy(C::StunAutomatic, selective));
+    }
+}
+
+// A session is built with the policy the setting and the mode give, and a running
+// one is handed every change of it, the mode switching an automatic one included,
+// and nothing when it does not change.
+void TestQtTrustTunnelClient::theStunPolicyReachesTheCoreConfigAndTheSession()
+{
+    auto &ctl = mockcore::Controller::instance();
+    QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection, Q_ARG(bool, false));
+    QMetaObject::invokeMethod(m_client, "setStunPolicy", Qt::BlockingQueuedConnection,
+                              Q_ARG(int, QtTrustTunnelClient::StunAutomatic));
+    const quint64 id = connectedWithLiveSession();
+    QVERIFY(id != 0);
+    QCOMPARE(ctl.lastCoreConfig().stun_policy, int(ag::VPN_STUN_THROUGH_VPN));
+    using Change = std::pair<uint64_t, int>;
+    // Handed over once more as the session is adopted.
+    QTRY_COMPARE(ctl.stunPolicies().size(), size_t(1));
+    QCOMPARE(ctl.stunPolicies().back(), Change(id, int(ag::VPN_STUN_THROUGH_VPN)));
+
+    // Selective mode: automatic follows it.
+    QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection, Q_ARG(bool, true));
+    QCOMPARE(ctl.stunPolicies().size(), size_t(2));
+    QCOMPARE(ctl.stunPolicies().back(), Change(id, int(ag::VPN_STUN_BY_ROUTE)));
+
+    // An explicit choice, and the same one again: once.
+    for (int i = 0; i < 2; ++i)
+        QMetaObject::invokeMethod(m_client, "setStunPolicy", Qt::BlockingQueuedConnection,
+                                  Q_ARG(int, QtTrustTunnelClient::StunBlockOutsideVpn));
+    QCOMPARE(ctl.stunPolicies().size(), size_t(3));
+    QCOMPARE(ctl.stunPolicies().back(), Change(id, int(ag::VPN_STUN_BLOCK_OUTSIDE_VPN)));
+
+    // The mode no longer matters to it.
+    QMetaObject::invokeMethod(m_client, "setVpnMode", Qt::BlockingQueuedConnection, Q_ARG(bool, false));
+    QCOMPARE(ctl.stunPolicies().size(), size_t(3));
+
+    // And the next session is built with it.
+    requestDisconnect();
+    QTRY_COMPARE_WITH_TIMEOUT(m_lastState, State::Disconnected, kLongWaitMs);
+    const int captures = ctl.coreConfigCaptureCount();
+    beginConnect();
+    QTRY_VERIFY_WITH_TIMEOUT(ctl.coreConfigCaptureCount() > captures, kLongWaitMs);
+    QCOMPARE(ctl.lastCoreConfig().stun_policy, int(ag::VPN_STUN_BLOCK_OUTSIDE_VPN));
+}
+
 void TestQtTrustTunnelClient::anEditThatChangesNothingLeavesTheSessionAlone()
 {
     auto &ctl = mockcore::Controller::instance();

@@ -74,6 +74,13 @@ enum VpnMode {
     VPN_MODE_SELECTIVE,
 };
 
+// vendor/trusttunnel/13-*.patch
+enum VpnStunPolicy {
+    VPN_STUN_BY_ROUTE,
+    VPN_STUN_THROUGH_VPN,
+    VPN_STUN_BLOCK_OUTSIDE_VPN,
+};
+
 struct VpnError {
     int code = VPN_EC_NOERROR;
     const char *text = nullptr;

@@ -98,6 +98,16 @@ public:
     // Whether the config's own killswitch_allow_ports reach the core. They do not
     // unless the user turned this on; see clearKeysRootMustNotTakeFromAConfig.
     Q_INVOKABLE void setKillSwitchPortsFromConfig(bool enabled);
+    // What the core does with STUN (WebRTC) the routing would send around the VPN
+    // (vendor/trusttunnel/13-*.patch): one of StunPolicySetting. Applied to a
+    // running session at once, to flows opened from then on.
+    Q_INVOKABLE void setStunPolicy(int setting);
+    // The setting as the GUI stores it. Automatic is "through the VPN" in general
+    // mode, where the VPN is the way everything goes, and "by the route" in
+    // selective mode, where a page reached directly would otherwise see a
+    // WebRTC address that is not the one it is talking to.
+    enum StunPolicySetting { StunAutomatic = 0, StunByRoute = 1, StunThroughVpn = 2, StunBlockOutsideVpn = 3 };
+    static ag::VpnStunPolicy effectiveStunPolicy(int setting, bool selective);
     // Whether the core writes a session log at all. The PATH is ours to choose —
     // it is never accepted from outside, see the note in the .cpp.
     Q_INVOKABLE void setSessionLogging(bool enabled);
@@ -205,6 +215,9 @@ private:
     std::string exclusionsLocked() const;
     void storeExclusionsLocked(std::vector<std::string> exclusions);
     void storeModeLocked(bool selective);
+    // Hands the running session the STUN policy the setting and the mode give,
+    // when it is not the one the session already has. On this object's thread.
+    void applyStunPolicyToSession();
     // Hand the running session the current rules and mode, if they differ from
     // what it routes by. Owner thread, like everything else that touches m_client.
     void applyRoutingToSession();
@@ -278,6 +291,8 @@ private:
     // What m_client routes by: what it was built with, then every live update.
     // Read only while m_client is set, and set whenever it is adopted.
     Routing m_sessionRouting;
+    // The STUN policy m_client was built with or last handed; nullopt until known.
+    std::optional<ag::VpnStunPolicy> m_sessionStunPolicy;
     // The reasons already given this session for not having connected yet, as the
     // core goes round its recovery loop: each is said once, not once per round,
     // even when two of them take turns.
@@ -285,7 +300,7 @@ private:
     // Guards the config working set: m_config, m_lastConfigToml,
     // m_extraExcludedRoutes, m_originalExcludedRoutes, m_extraExclusions,
     // m_originalExclusions, m_geoExclusions, m_useGeo, m_selectiveMode, m_killSwitch,
-    // m_killSwitchPortsFromConfig, m_configAllowPorts, m_loggingEnabled,
+    // m_killSwitchPortsFromConfig, m_stunPolicy, m_configAllowPorts, m_loggingEnabled,
     // m_logLevel and m_coreLogPath. The IPC setters run on this object's
     // thread while the connect thread moves the config into the core client — the
     // unsynchronised move-out used to corrupt the heap in a root process.
@@ -301,6 +316,7 @@ private:
     bool m_useGeo = false;
     bool m_selectiveMode = false;     // route only the exclusions (vs bypass them)
     bool m_killSwitch = false;
+    int m_stunPolicy = StunAutomatic; // StunPolicySetting
     bool m_killSwitchPortsFromConfig = false;
     // The config's killswitch_allow_ports, kept aside before they are cleared, so
     // that turning the setting on applies them without the config being sent again.

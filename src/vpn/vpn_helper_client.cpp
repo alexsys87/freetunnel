@@ -270,6 +270,14 @@ void VpnHelperClient::setKillSwitchPortsFromConfig(bool enabled) {
     }
 }
 
+void VpnHelperClient::setStunPolicy(int setting) {
+    m_stunPolicy = setting;
+    if (m_helloAcked) {
+        QJsonObject c; c["cmd"] = "setStunPolicy"; c["policy"] = setting;
+        send(c);
+    }
+}
+
 void VpnHelperClient::setLogLevel(const QString &level) {
     m_logLevel = level;
     if (m_helloAcked) {
@@ -603,6 +611,7 @@ void VpnHelperClient::handleReadyEvent()
     setVpnMode(m_selective);
     setKillSwitch(m_killSwitch);
     setKillSwitchPortsFromConfig(m_killSwitchPortsFromConfig);
+    setStunPolicy(m_stunPolicy);
     setLogLevel(m_logLevel);
     setExtraExclusions(m_exclusions);
     setExcludedRoutes(m_excludedRoutes);

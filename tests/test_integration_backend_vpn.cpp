@@ -48,6 +48,7 @@ private slots:
     void connectWithNoRulesAsksForTheFullTunnelNotSelective();
     void togglingTheKillSwitchWhileConnectedReachesTheCore();
     void theConfigsKillSwitchPortsSettingReachesTheHelperAndTheLiveSession();
+    void theStunPolicyReachesTheHelperLiveWithoutARebuild();
     void configSwitchSuppressesCoreDisconnectToast();
     void aSwitchToAFailingServerSaysSoAndTheNextPickStillSwitches();
     void aSecondPickWhileTheFirstReadsItsPasswordWins();
@@ -424,6 +425,65 @@ void TestIntegrationBackendVpn::theConfigsKillSwitchPortsSettingReachesTheHelper
              "turning the setting off on a live connection must reach the helper and rebuild "
              "the session, not just the settings file");
     QCOMPARE(backend.killSwitchPortsFromConfig(), false);
+
+    backend.disconnectVpn();
+    QVERIFY(QTest::qWaitFor([&]() { return !backend.connected() && !backend.connecting(); }, 5000));
+    backend.prepareQuit();
+    qunsetenv("FT_TEST_HELPER_PORT");
+    qunsetenv("FT_TEST_HELPER_TOKEN");
+}
+
+// The STUN policy is pushed from the persisted settings on connect, and, changed
+// on a live connection, sent and taken by the running session: the core applies
+// it to the flows opened from then on, so nothing is rebuilt for it.
+void TestIntegrationBackendVpn::theStunPolicyReachesTheHelperLiveWithoutARebuild()
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(base);
+    QString configPath;
+    QVERIFY(writeTestConfig(base, QStringLiteral("stun.example"), &configPath));
+    QVERIFY(freetunnel::CredentialStore::storePassword(configPath, QStringLiteral("secret")));
+
+    saveStoredConfigs({configPath});
+    AppSettings settings = loadAppSettings();
+    settings.last_config_path = configPath;
+    settings.stun_policy = 2; // always through the VPN
+    saveAppSettings(settings);
+    const auto restore = qScopeGuard([] {
+        AppSettings s = loadAppSettings();
+        s.stun_policy = 0;
+        saveAppSettings(s);
+    });
+
+    const QString token = QStringLiteral("backend-stun-token");
+    MockHelperServer server(token);
+    QVERIFY(server.listen());
+    qputenv("FT_TEST_HELPER_PORT", QByteArray::number(server.port()));
+    qputenv("FT_TEST_HELPER_TOKEN", token.toUtf8());
+
+    Backend backend;
+    QCOMPARE(backend.stunPolicy(), 2);
+    backend.connectVpn();
+    QVERIFY(QTest::qWaitFor([&]() { return backend.connected(); }, 10000));
+    QCOMPARE(server.lastMessageFor(QStringLiteral("setStunPolicy")).value(QStringLiteral("policy")).toInt(-1), 2);
+    const int connectsBefore = server.connectCount();
+
+    backend.setStunPolicy(3);
+    QVERIFY(QTest::qWaitFor(
+            [&]() {
+                return server.lastMessageFor(QStringLiteral("setStunPolicy")).value(QStringLiteral("policy")).toInt(-1)
+                        == 3;
+            },
+            10000));
+    QCOMPARE(backend.stunPolicy(), 3);
+    QCOMPARE(loadAppSettings().stun_policy, 3);
+    QTest::qWait(200);
+    QCOMPARE(server.connectCount(), connectsBefore);
+    QVERIFY(backend.connected());
+
+    // Out of range: ignored.
+    backend.setStunPolicy(7);
+    QCOMPARE(backend.stunPolicy(), 3);
 
     backend.disconnectVpn();
     QVERIFY(QTest::qWaitFor([&]() { return !backend.connected() && !backend.connecting(); }, 5000));

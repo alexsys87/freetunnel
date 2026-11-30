@@ -370,6 +370,12 @@ private:
                                       Q_ARG(bool, c.value("enabled").toBool()));
             return true;
         }
+        // A missing or unknown value reads as automatic (0).
+        if (cmd == "setStunPolicy") {
+            QMetaObject::invokeMethod(&m_client, "setStunPolicy", Qt::QueuedConnection,
+                                      Q_ARG(int, c.value("policy").toInt(0)));
+            return true;
+        }
         if (cmd == "setLogLevel") {
             QMetaObject::invokeMethod(&m_client, "setLogLevel", Qt::QueuedConnection,
                                       Q_ARG(QString, c.value("level").toString()));

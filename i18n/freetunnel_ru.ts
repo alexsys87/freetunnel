@@ -1340,6 +1340,30 @@
         <translation>Ваши правила ниже исключают сайты из списков.</translation>
     </message>
     <message>
+        <source>WebRTC (STUN)</source>
+        <translation>WebRTC (STUN)</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>By the route</source>
+        <translation>По маршруту</translation>
+    </message>
+    <message>
+        <source>Always through VPN</source>
+        <translation>Всегда через VPN</translation>
+    </message>
+    <message>
+        <source>Blocked outside VPN</source>
+        <translation>Блокировать вне VPN</translation>
+    </message>
+    <message>
+        <source>A browser&apos;s WebRTC asks a STUN server for this computer&apos;s address, and a page can read it. Sent around the VPN, the request gives away the real address. Automatic sends it through the VPN in &quot;Bypass VPN&quot; mode and by the route in &quot;Through VPN&quot; mode, where a site reached directly would otherwise see a VPN address beside the real one.</source>
+        <translation>WebRTC в браузере спрашивает у STUN-сервера адрес этого компьютера, и страница может его прочитать. Если запрос идёт мимо VPN, он выдаёт настоящий адрес. «Авто» отправляет его через VPN в режиме «Без VPN» и по маршруту в режиме «Через VPN»: иначе сайт, открытый напрямую, увидел бы рядом с настоящим адресом адрес VPN.</translation>
+    </message>
+    <message>
         <source>Applications — VPN only</source>
         <translation>Приложения — только через VPN</translation>
     </message>
