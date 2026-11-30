@@ -1,0 +1,396 @@
+diff --git a/core/include/vpn/internal/domain_filter.h b/core/include/vpn/internal/domain_filter.h
+index 6019512..dcf5d4a 100644
+--- a/core/include/vpn/internal/domain_filter.h
++++ b/core/include/vpn/internal/domain_filter.h
+@@ -78,6 +78,11 @@ public:
+      */
+     [[nodiscard]] DomainFilterMatchResult match_tag(const SockAddrTag &tag) const;
+ 
++    /**
++     * Whether the exclusion list has any domain entry, i.e. whether a connection's host name may change its route
++     */
++    [[nodiscard]] bool has_domain_rules() const;
++
+     /**
+      * Add resolved tag in cache
+      * @param tag address tag
+diff --git a/core/include/vpn/internal/vpn_connection.h b/core/include/vpn/internal/vpn_connection.h
+index 8093ffa..9e3a058 100644
+--- a/core/include/vpn/internal/vpn_connection.h
++++ b/core/include/vpn/internal/vpn_connection.h
+@@ -48,6 +48,9 @@ enum VpnConnectionFlags {
+     CONNF_SESSION_CLOSED,
+     /// Connection is potentially targets the domain which is excluded
+     CONNF_SUSPECT_EXCLUSION,
++    /// The route depends on the host name this connection will show (SNI, HTTP Host), not yet seen:
++    /// the connection is accepted locally via the fake upstream until it shows one
++    CONNF_PENDING_HOSTNAME,
+     /// Connection is established via the fake upstream to check if the host name is in exclusions
+     CONNF_FAKE_CONNECTION,
+     /// Connection traffic is plain DNS data
+diff --git a/core/src/domain_filter.cpp b/core/src/domain_filter.cpp
+index e90b032..f6d5977 100644
+--- a/core/src/domain_filter.cpp
++++ b/core/src/domain_filter.cpp
+@@ -222,6 +222,10 @@ DomainFilterMatchResult DomainFilter::match_tag(const SockAddrTag &tag) const {
+     return result;
+ }
+ 
++bool DomainFilter::has_domain_rules() const {
++    return !m_domains.empty();
++}
++
+ void DomainFilter::add_resolved_tag(SockAddrTag tag, std::string domain) {
+     log_filter(this, dbg, "{}#{} -> {}", tag.addr, tag.appname, domain);
+ 
+diff --git a/core/src/tunnel.cpp b/core/src/tunnel.cpp
+index 8c914ef..0496f17 100644
+--- a/core/src/tunnel.cpp
++++ b/core/src/tunnel.cpp
+@@ -951,7 +951,8 @@ static std::shared_ptr<ServerUpstream> select_upstream(
+         }
+         if (const SocketAddress *dst; // NOLINT(cppcoreguidelines-init-variables)
+                 conn != nullptr && conn->flags.test(CONNF_LOOKINGUP_DOMAIN) && !conn->flags.test(CONNF_FAKE_CONNECTION)
+-                && (conn->flags.test(CONNF_SUSPECT_EXCLUSION) || self->vpn->exclusions_tcp_early_ack_enabled)
++                && (conn->flags.test(CONNF_SUSPECT_EXCLUSION) || conn->flags.test(CONNF_PENDING_HOSTNAME)
++                        || self->vpn->exclusions_tcp_early_ack_enabled)
+                 && nullptr != (dst = std::get_if<SocketAddress>(&conn->addr.dst))
+                 && is_domain_scannable_port(self, dst->port())) {
+             return self->fake_upstream;
+@@ -980,6 +981,23 @@ static std::shared_ptr<ServerUpstream> select_upstream(
+         return -1;
+     }
+ 
++    // The route was chosen by this connection's own host name. If that route cannot carry it now,
++    // the connection is closed: it is never handed to the other route instead.
++    if (upstream.get() == self->vpn->endpoint_upstream.get() && !self->endpoint_upstream_connected) {
++        log_conn(self, conn, dbg, "Can't migrate to the VPN endpoint, it is not connected");
++        return -1;
++    }
++    if (const auto *dst = std::get_if<SocketAddress>(&conn->addr.dst);
++            dst != nullptr
++            && (upstream.get() == self->vpn->endpoint_upstream.get()
++                    || upstream.get() == self->vpn->bypass_upstream.get())) {
++        if (std::optional<IpVersion> ipv = get_ip_version(*dst);
++                !ipv.has_value() || !upstream->ip_version_availability.test(*ipv)) {
++            log_conn(self, conn, dbg, "Can't migrate, the selected route can't reach this address family");
++            return -1;
++        }
++    }
++
+     log_conn(self, conn, dbg, "Migrating to {} upstream",
+             (upstream.get() == self->vpn->endpoint_upstream.get())         ? "VPN endpoint"
+                     : (upstream.get() == self->vpn->bypass_upstream.get()) ? "direct"
+@@ -1056,9 +1074,29 @@ std::optional<VpnConnectAction> Tunnel::finalize_connect_action(ConnectRequestRe
+         conn->action = request_result.action;
+     } else if (const SocketAddress *dst = std::get_if<SocketAddress>(&conn->addr.dst); dst != nullptr) {
+         DomainFilterMatchResult filter_result = filter->match_tag(conn->make_tag());
++        const bool scannable = is_domain_scannable_port(this, dst->port());
++        if (scannable && filter_result.status == DFMS_EXCLUSION && filter_result.domain.has_value()) {
++            // The excluded host name is not this connection's: it is cached from another connection to
++            // this address and application, and on a shared address (a CDN, a hosting) it may be another
++            // site's. A connection on a port whose host name can be read is routed by its own name: the
++            // cached one only makes it a suspect, and it is the fallback for a connection that shows no
++            // name (see the fake connection's fallback in `listener_handler`).
++            log_conn(this, conn, dbg, "Cached host name {} is excluded, waiting for this connection's own",
++                    *filter_result.domain);
++            filter_result.status = DFMS_SUSPECT_EXCLUSION;
++        }
+         switch (filter_result.status) {
+         case DFMS_DEFAULT:
+             conn->action = request_result.action;
++            if (scannable && conn->proto == IPPROTO_TCP && filter->has_domain_rules()) {
++                // A host name cached for it, if any, was not excluded, and it was another connection's.
++                // Accept the connection locally and wait for its own name before opening either route:
++                // opening the mode's default route first would reach the destination from the wrong side,
++                // even if the connection migrated before sending anything. It is completed as the mode's
++                // default would be. UDP needs no wait: nothing is sent until the first datagram, which is
++                // the one inspected.
++                conn->flags.set(CONNF_PENDING_HOSTNAME);
++            }
+             break;
+         case DFMS_EXCLUSION: {
+             log_conn(this, conn, dbg, "Connection will be excluded");
+@@ -1277,22 +1315,17 @@ static bool is_destination_reachable(const Tunnel *self, VpnConnection *conn, Se
+         return false;
+     }
+ 
+-    if (conn->flags.test(CONNF_SUSPECT_EXCLUSION)
+-            // if upstream is not yet connected, it will be decided later whether to
+-            // reject or bypass the connection
+-            && ((self->vpn->endpoint_upstream != nullptr
+-                        && !self->vpn->endpoint_upstream->ip_version_availability.test(*ipv))
+-                    || (self->vpn->bypass_upstream != nullptr
+-                            && !self->vpn->bypass_upstream->ip_version_availability.test(*ipv)))) {
+-        // Suspecting that the connection targets an excluded domain, the library
+-        // accepts it creating a fake connection, reads some outgoing packets to find
+-        // out if the guess is true, and in case it is, the connection is migrated
+-        // to the needed upstream. At this point, the library is no longer able to
+-        // notify the client of the unreachable status.
+-        //
+-        // To avoid that, all suspicious connections are rejected with the unreachable
+-        // status if an IP version is not available on any of the "real" upstreams.
+-        return false;
++    if (upstream == self->fake_upstream.get()
++            && (conn->flags.test(CONNF_SUSPECT_EXCLUSION) || conn->flags.test(CONNF_PENDING_HOSTNAME))) {
++        // The library accepts the connection locally, reads its host name, and only then migrates it to
++        // the route that name selects; the client can no longer be told the destination is unreachable.
++        // It is accepted if either route can carry the address family (a direct IPv6 site must work with
++        // an IPv4-only endpoint), and the migration refuses a selected route that cannot, instead of
++        // falling back to the other route.
++        return (self->vpn->endpoint_upstream != nullptr
++                       && self->vpn->endpoint_upstream->ip_version_availability.test(*ipv))
++                || (self->vpn->bypass_upstream != nullptr
++                        && self->vpn->bypass_upstream->ip_version_availability.test(*ipv));
+     }
+ 
+     if (upstream != nullptr && !upstream->ip_version_availability.test(*ipv)) {
+@@ -1546,6 +1579,8 @@ bool Tunnel::should_complete_immediately(uint64_t client_id) const {
+     const VpnConnection *conn = vpn_connection_get_by_id(this->connections.by_client_id, client_id);
+     // In general mode, conection requests suspected to be to an exclusion host should be completed
+     // immediately -- don't wait for recovery to bypass a connection. In selective mode, it's the opposite.
++    // A connection waiting for its own host name (`CONNF_PENDING_HOSTNAME`) is completed as the mode's
++    // default would be.
+     // Connections to the plain DNS port should be completed immediately: PlainDnsManager should decide
+     // whether to reject or bypass a plain DNS request.
+     return conn
+@@ -1796,12 +1831,23 @@ void Tunnel::listener_handler(const std::shared_ptr<ClientListener> &listener, C
+         if (conn->flags.test(CONNF_FAKE_CONNECTION)) {
+             // assume that SNI (in case of TLS) or host name (in case of plain HTTP) comes in
+             // the first packet
+-            log_conn(this, conn, dbg,
+-                    "Couldn't find domain name for suspect-to-be-exclusion connection, routing it as usual ({})",
+-                    encode_to_hex({event->data, std::min(event->length, size_t(517))}));
++            // Its own host name, if it showed one, was not an exclusion. If it showed none, a host name
++            // another connection to this address had is the best guess left.
++            VpnConnectAction fallback_action = VPN_CA_DEFAULT;
++            if (conn->domain_extractor_result.status != DES_FOUND) {
++                log_conn(this, conn, dbg,
++                        "Couldn't find domain name for suspect-to-be-exclusion connection, routing it as usual ({})",
++                        encode_to_hex({event->data, std::min(event->length, size_t(517))}));
++                if (this->vpn->domain_filter.match_tag(conn->make_tag()).status == DFMS_EXCLUSION) {
++                    log_conn(this, conn, dbg, "Host name cached for this address is excluded, routing by it");
++                    fallback_action = invert_action(vpn_mode_to_action(this->vpn->domain_filter.get_mode()));
++                    conn->action = fallback_action;
++                }
++            }
+             conn->flags.reset(CONNF_SUSPECT_EXCLUSION);
++            conn->flags.reset(CONNF_PENDING_HOSTNAME);
+             event->result = static_cast<int>(initiate_connection_migration(
+-                    this, conn, select_upstream(this, VPN_CA_DEFAULT, conn), {event->data, event->length}));
++                    this, conn, select_upstream(this, fallback_action, conn), {event->data, event->length}));
+             if (event->result < 0) {
+                 listener->turn_read(conn->client_id, false);
+                 close_client_side_connection(this, conn, utils::AG_ECONNRESET, /*async*/ true);
+diff --git a/core/test/test_dns_routing.cpp b/core/test/test_dns_routing.cpp
+index c3aed29..b32cdcb 100644
+--- a/core/test/test_dns_routing.cpp
++++ b/core/test/test_dns_routing.cpp
+@@ -1453,3 +1453,108 @@ TEST_F(DnsRoutingBase, FreeTunnelPolicyResetClosesFlowsWhileEndpointIsDown) {
+     vpn.reset_connections(-1);
+     EXPECT_TRUE(bypass_upstream->connections.empty());
+ }
++
++// FreeTunnel: a host name learned from one connection is a hint about an address, not the identity of
++// every later connection an application makes to it: on a shared address (a CDN, a hosting) the next
++// one may be another site. A TCP connection on a scannable port is accepted locally, opens neither
++// route before it shows its own host name, and is routed by that name; only one that shows none is
++// routed by the cached name. Either route works when the other cannot carry the address family, and
++// one through the VPN is refused, never sent directly, while the endpoint is down.
++enum class SharedAddressName {
++    DIRECT,
++    VPN,
++    NONE,
++};
++
++class FreeTunnelSharedAddress
++        : public DnsRoutingBase,
++          public testing::WithParamInterface<std::tuple<bool, bool, SharedAddressName, bool, bool, bool>> {};
++
++TEST_P(FreeTunnelSharedAddress, RoutesEachConnectionByItsOwnHostName) {
++    const auto [ipv6, selective, own_name, cached_direct, other_available, endpoint_down] = GetParam();
++    vpn.update_exclusions(selective ? VPN_MODE_SELECTIVE : VPN_MODE_GENERAL, selective ? "vpn.example" : "direct.example");
++    vpn.exclusions_scannable_ports = ag::parse_scannable_ports("80,443").value();
++    const SocketAddress shared(ipv6 ? "2001:db8::1" : "192.0.2.1", 80);
++    if (ipv6) {
++        src = SocketAddress("[2001:db8::2]:42");
++    }
++    const bool expected_direct =
++            own_name == SharedAddressName::NONE ? cached_direct : own_name == SharedAddressName::DIRECT;
++    if (endpoint_down) {
++        vpn.kill_switch_on = true;
++        vpn.tunnel->on_before_endpoint_disconnect(redirect_upstream.get());
++        vpn.tunnel->upstream_handler(redirect_upstream, SERVER_EVENT_SESSION_CLOSED, nullptr);
++        vpn.tunnel->on_after_endpoint_disconnect(redirect_upstream.get());
++    }
++    if (!other_available) {
++        (expected_direct ? redirect_upstream : bypass_upstream)->ip_version_availability.reset();
++    }
++    vpn.domain_filter.add_resolved_tag({shared, "browser"}, cached_direct ? "direct.example" : "vpn.example");
++
++    const TunnelAddress destination = shared;
++    uint64_t id = vpn.listener_conn_id_generator.get();
++    ClientConnectRequest event = {id, IPPROTO_TCP, &src, &destination};
++    vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECT_REQUEST, &event);
++    const auto action =
++            vpn.tunnel->finalize_connect_action({.id = id, .action = VPN_CA_DEFAULT, .appname = "browser"});
++    // The cached name still decides whether to wait for the endpoint's recovery, as it did when it
++    // decided the route: a connection it says goes directly does not wait.
++    EXPECT_EQ(cached_direct, vpn.tunnel->should_complete_immediately(id));
++    vpn.tunnel->complete_connect_request(id, action);
++    run_event_loop_once();
++    ASSERT_TRUE(bypass_upstream->connections.empty()) << "The cached host name opened the direct route";
++    ASSERT_TRUE(redirect_upstream->connections.empty()) << "The cached host name opened the VPN route";
++    ASSERT_EQ(client_listener->connections[id].result, CCR_PASS);
++
++    vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &id);
++    const std::string request = own_name == SharedAddressName::NONE
++            ? std::string("SSH-2.0-OpenSSH_9.9\r\n")
++            : AG_FMT("GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
++                      own_name == SharedAddressName::DIRECT ? "direct.example" : "vpn.example");
++    ClientRead read = {id, reinterpret_cast<const uint8_t *>(request.data()), request.size(), 0};
++    vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_READ, &read);
++    EXPECT_EQ(expected_direct ? 1 : 0, bypass_upstream->connections.size());
++    EXPECT_EQ(expected_direct || endpoint_down ? 0 : 1, redirect_upstream->connections.size());
++    if (endpoint_down && !expected_direct) {
++        EXPECT_LT(read.result, 0) << "A connection through the VPN must be refused while the endpoint is down";
++    }
++}
++
++INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelSharedAddress,
++        testing::Combine(testing::Bool(), testing::Bool(),
++                testing::Values(SharedAddressName::DIRECT, SharedAddressName::VPN, SharedAddressName::NONE),
++                testing::Bool(), testing::Bool(), testing::Bool()));
++
++// FreeTunnel: the route a connection's host name selects must carry its address family; when it
++// cannot, the connection is closed, never handed to the other route.
++TEST_F(DnsRoutingBase, FreeTunnelUnavailableSelectedFamilyNeverFallsBackToOtherRoute) {
++    for (bool selective : {false, true}) {
++        vpn.update_exclusions(
++                selective ? VPN_MODE_SELECTIVE : VPN_MODE_GENERAL, selective ? "vpn.example" : "direct.example");
++        vpn.exclusions_scannable_ports = ag::parse_scannable_ports("80").value();
++        for (bool direct : {false, true}) {
++            redirect_upstream->ip_version_availability.set();
++            bypass_upstream->ip_version_availability.set();
++            (direct ? bypass_upstream : redirect_upstream)->ip_version_availability.reset();
++            src = SocketAddress("[2001:db8::2]:42");
++            const TunnelAddress destination = SocketAddress("[2001:db8::1]:80");
++            uint64_t id = vpn.listener_conn_id_generator.get();
++            ClientConnectRequest event = {id, IPPROTO_TCP, &src, &destination};
++            vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECT_REQUEST, &event);
++            const auto action = vpn.tunnel->finalize_connect_action({.id = id, .action = VPN_CA_DEFAULT});
++            vpn.tunnel->complete_connect_request(id, action);
++            run_event_loop_once();
++            ASSERT_EQ(client_listener->connections[id].result, CCR_PASS)
++                    << "The other route can carry IPv6, so the connection must be accepted";
++            vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &id);
++            const auto request =
++                    AG_FMT("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", direct ? "direct.example" : "vpn.example");
++            ClientRead read = {id, reinterpret_cast<const uint8_t *>(request.data()), request.size(), 0};
++            vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_READ, &read);
++            EXPECT_LT(read.result, 0);
++            EXPECT_TRUE(bypass_upstream->connections.empty());
++            EXPECT_TRUE(redirect_upstream->connections.empty());
++            run_event_loop_once();
++        }
++    }
++}
+diff --git a/core/test/test_tunnel.cpp b/core/test/test_tunnel.cpp
+index ca852a8..ea9b02f 100644
+--- a/core/test/test_tunnel.cpp
++++ b/core/test/test_tunnel.cpp
+@@ -280,6 +280,9 @@ public:
+ 
+     void SetUp() override {
+         TunnelTest::SetUp();
++        // A port whose host name is not waited for: a TCP connection on a scannable one is accepted
++        // locally until it shows its host name, and is never opened on the endpoint first.
++        dst = SocketAddress("1.1.1.2:777");
+ 
+         ASSERT_TRUE(vpn.domain_filter.update_exclusions(VPN_MODE_GENERAL, "localhost"));
+ 
+@@ -621,18 +624,25 @@ TEST_F(FakeConnectionTest, TTL) {
+     // 1) Raise the request for connection
+     ASSERT_NO_FATAL_FAILURE(raise_client_connection(client_id));
+ 
+-    // 2) Establish the connection through VPN endpoint
+-    size_t size_before = redirect_upstream->connections.size();
++    // 2) The address is no longer a suspect, but the exclusion list has a domain: a TCP connection on
++    // a scannable port is still accepted locally, and neither route is opened before its host name.
++    ASSERT_EQ(DFMS_DEFAULT, vpn.domain_filter.match_tag({std::get<SocketAddress>(dst)}).status);
++    size_t redirects = redirect_upstream->connections.size();
++    size_t bypasses = bypass_upstream->connections.size();
+     std::optional<VpnConnectAction> action = tun.finalize_connect_action({client_id, VPN_CA_DEFAULT, "some", 1});
+     ASSERT_EQ(action, VPN_CA_DEFAULT);
+     tun.complete_connect_request(client_id, action);
+-    ASSERT_GT(redirect_upstream->connections.size(), size_before);
+-    redirect_id = redirect_upstream->connections.back();
++    run_event_loop_once();
++    ASSERT_EQ(redirects, redirect_upstream->connections.size());
++    ASSERT_EQ(bypasses, bypass_upstream->connections.size());
++    ASSERT_EQ(client_listener->connections[client_id].result, CCR_PASS);
+ 
+-    // 3) Target domain is bypassed, but TTL is over
+-    tun.upstream_handler(redirect_upstream, SERVER_EVENT_CONNECTION_CLOSED, &redirect_id);
+-    ASSERT_EQ(client_listener->connections[client_id].state, TestListener::CS_COMPLETED);
+-    ASSERT_EQ(client_listener->connections[client_id].result, CCR_REJECT);
++    // 3) Its own host name is excluded: it goes directly, the endpoint is never contacted
++    tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &client_id);
++    ClientRead read_event = {client_id, CLIENT_HELLO, std::size(CLIENT_HELLO), 0};
++    tun.listener_handler(client_listener, CLIENT_EVENT_READ, &read_event);
++    ASSERT_EQ(redirects, redirect_upstream->connections.size());
++    ASSERT_EQ(bypasses + 1, bypass_upstream->connections.size());
+ }
+ 
+ static constexpr uint8_t HTTP3_IS_QUIC_CH[] = "\xca\x00\x00\x00\x01\x08"
+@@ -851,7 +861,10 @@ public:
+     }
+ 
+     // Opens a connection and routes it to the VPN endpoint (the mode default in general mode).
++    // The port is not scannable: there a TCP connection would be accepted locally until it showed its
++    // host name, and the lookup on an established connection is what these tests exercise.
+     void connect_to_endpoint() {
++        dst = SocketAddress("1.1.1.2:777");
+         m_client_id = vpn.listener_conn_id_generator.get();
+         ASSERT_NO_FATAL_FAILURE(raise_client_connection(m_client_id));
+ 
+@@ -871,7 +884,8 @@ public:
+ };
+ 
+ // Wildcard exclusion without suspects cache still works via on-wire SNI scan
+-// Connection goes to endpoint upstream, ClientHello is read, migration to bypass_upstream occurs
++// The connection is accepted locally, ClientHello is read, and it goes to bypass_upstream: the endpoint
++// is never contacted
+ TEST_F(ExternalSecureDnsTest, WildcardSniScanMigratesToBypass) {
+     m_client_id = vpn.listener_conn_id_generator.get();
+ 
+@@ -882,12 +896,11 @@ TEST_F(ExternalSecureDnsTest, WildcardSniScanMigratesToBypass) {
+     size_t bypass_before = bypass_upstream->connections.size();
+     tun.complete_connect_request(m_client_id, action);
+ 
+-    // Without early_ack, connection goes to endpoint upstream first
+-    ASSERT_GT(redirect_upstream->connections.size(), redirect_before);
++    // Even without early_ack, neither route is opened before the connection shows its host name
++    run_event_loop_once();
++    ASSERT_EQ(redirect_upstream->connections.size(), redirect_before);
+     ASSERT_EQ(bypass_upstream->connections.size(), bypass_before);
+-    m_redirect_id = redirect_upstream->connections.back();
+ 
+-    tun.upstream_handler(redirect_upstream, SERVER_EVENT_CONNECTION_OPENED, &m_redirect_id);
+     ASSERT_EQ(client_listener->connections[m_client_id].result, CCR_PASS);
+     tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &m_client_id);
+     ASSERT_TRUE(client_listener->connections[m_client_id].read_enabled);
+@@ -900,10 +913,10 @@ TEST_F(ExternalSecureDnsTest, WildcardSniScanMigratesToBypass) {
+     m_bypass_id = bypass_upstream->connections.back();
+ 
+     tun.upstream_handler(bypass_upstream, SERVER_EVENT_CONNECTION_OPENED, &m_bypass_id);
++    run_event_loop_once();
+     ASSERT_TRUE(client_listener->connections[m_client_id].read_enabled);
+-    ASSERT_EQ(redirect_upstream->connections.end(),
+-            std::find(redirect_upstream->connections.begin(), redirect_upstream->connections.end(), m_redirect_id))
+-            << "Old endpoint connection must be closed after successful migration";
++    ASSERT_EQ(redirect_upstream->connections.size(), redirect_before)
++            << "An excluded TLS site must never contact the VPN endpoint";
+ }
+ 
+ // All port-443 connections go through fake_upstream first so SNI is read before any real endpoint

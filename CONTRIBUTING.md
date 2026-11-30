@@ -430,8 +430,8 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-ten: three in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), three in its routing (`core/`), and one in both the routing and
+eleven: three in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), four in its routing (`core/`), and one in both the routing and
 the wrapper:
 
 | Patch | What it adds |
@@ -446,6 +446,7 @@ the wrapper:
 | `08-linux-incoming-replies.patch` | Linux: with nftables, the replies of every connection this machine accepted from outside the tunnel, any port, TCP and UDP, leave the way they came, and no outgoing traffic goes around the tunnel by its source port; without nftables, 04's rules stay |
 | `09-preserve-direct-recovery.patch` | While the endpoint reconnects, connections routed around the VPN, established or still opening, stay open instead of being closed with the endpoint's; after the system's network changes, they are reset as before |
 | `10-versioned-routing-updates.patch` | Live split-tunnelling edits carry a version, and so does each per-application decision: the core completes only a decision made under the version it has, so a connection decided by the rules before or after an edit is rejected rather than routed by half of it; an edit of the program rules alone still resets no connection |
+| `11-route-by-own-hostname.patch` | A TCP connection on a scannable port, with domain rules in the list, is accepted locally and opens neither route until it shows its own host name (SNI, HTTP Host), which routes it; a host name cached from another connection to the same address only makes it a suspect, and routes it only if it shows none. The route its name selects must be connected and carry its address family, or it is closed, never sent the other way |
 
 Rules:
 
