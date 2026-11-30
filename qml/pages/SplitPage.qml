@@ -237,6 +237,21 @@ Item {
                 wrapMode: Text.WordWrap; font.pixelSize: 11; color: theme.textFaint
                 text: qsTr("A browser's WebRTC asks a STUN server for this computer's address, and a page can read it. Sent around the VPN, the request gives away the real address. Automatic sends it through the VPN in \"Bypass VPN\" mode and by the route in \"Through VPN\" mode, where a site reached directly would otherwise see a VPN address beside the real one.")
             }
+            // Every name resolved through the VPN, whichever way its traffic goes
+            // (vendor/trusttunnel/15-*.patch): no DNS leak, and no provider's
+            // spoofed answer for a site the rules send directly.
+            RowLayout { Layout.fillWidth: true; Layout.preferredHeight: 42; Layout.topMargin: 4
+                Text { Layout.fillWidth: true; elide: Text.ElideRight
+                       text: qsTr("DNS always through VPN"); color: theme.text; font.pixelSize: 14 }
+                Toggle { objectName: "dnsThroughVpnToggle"; accent: theme.accent; offColor: theme.toggleOff
+                         checked: backend.dnsThroughVpn; onToggled: function(v){ backend.dnsThroughVpn = v } }
+            }
+            Text {
+                objectName: "dnsThroughVpnHint"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap; font.pixelSize: 11; color: theme.textFaint
+                text: qsTr("Every site's address is looked up through the VPN, also for sites the rules send directly: a DNS leak test sees no lookups from this network, and the provider cannot answer for blocked sites. A direct site may then load from a server nearer the VPN than to you.")
+            }
             Item { Layout.preferredHeight: 6 }
             SectionLabel { text: qsTr("Profile"); theme: splitRoot.theme }
             Flow {

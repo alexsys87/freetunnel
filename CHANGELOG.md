@@ -9,6 +9,12 @@ compare link at the bottom of its release notes.
 
 ### Security
 
+- **DNS always through VPN.** A new switch on the Split tunnelling page
+  resolves every site's address through the VPN, also for sites the rules
+  send directly. A DNS leak test then sees no lookups from your network, and
+  your provider cannot answer with a stub for a blocked site. Off by default:
+  a site you reach directly may then load from a server nearer the VPN. On
+  Windows, macOS and Linux.
 - **WebRTC no longer gives away the real address through STUN.** A browser
   asks a STUN server for this computer's address and hands it to the page;
   when the routing sent that request around the VPN, the page learnt the real

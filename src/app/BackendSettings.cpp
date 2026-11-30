@@ -80,6 +80,13 @@ void Backend::setStunPolicy(int v) {
     m_client.setStunPolicy(v);
     emit settingsChanged();
 }
+// As the STUN policy: taken live, by the questions asked from then on.
+void Backend::setDnsThroughVpn(bool v) {
+    if (m_settings.dns_through_vpn == v) return;
+    m_settings.dns_through_vpn = v; persistSettings();
+    m_client.setDnsThroughVpn(v);
+    emit settingsChanged();
+}
 // Travels and applies exactly like the kill switch itself: the helper decides
 // what the core gets, and the ports are fixed when the tunnel is built, so a live
 // session is rebuilt with them.

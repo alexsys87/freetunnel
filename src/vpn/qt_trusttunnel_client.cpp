@@ -267,6 +267,7 @@ void QtTrustTunnelClient::setConfigLocked(ag::TrustTunnelConfig config) {
     m_config->mode = m_selectiveMode ? ag::VPN_MODE_SELECTIVE : ag::VPN_MODE_GENERAL;
     m_config->killswitch_enabled = m_killSwitch;
     m_config->stun_policy = effectiveStunPolicy(m_stunPolicy, m_selectiveMode);
+    m_config->dns_through_vpn = m_dnsThroughVpn;
     applyKillSwitchPortsToConfigLocked();
 }
 
@@ -550,6 +551,40 @@ void QtTrustTunnelClient::applyStunPolicyToSession() {
     // call into the core.
     m_client->set_stun_policy(wanted);
     m_sessionStunPolicy = wanted;
+}
+
+void QtTrustTunnelClient::setDnsThroughVpn(bool enabled) {
+    // On this thread, which owns m_client; see applyDnsThroughVpnToSession().
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, enabled]() { setDnsThroughVpn(enabled); }, Qt::QueuedConnection);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(m_configMutex);
+        m_dnsThroughVpn = enabled;
+        if (m_config.has_value())
+            m_config->dns_through_vpn = enabled;
+    }
+    applyDnsThroughVpnToSession();
+}
+
+void QtTrustTunnelClient::applyDnsThroughVpnToSession() {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this]() { applyDnsThroughVpnToSession(); }, Qt::QueuedConnection);
+        return;
+    }
+    if (!m_client)
+        return; // the next session is built from the working set, which has it
+    bool wanted = false;
+    {
+        std::lock_guard<std::mutex> lk(m_configMutex);
+        wanted = m_dnsThroughVpn;
+    }
+    if (m_sessionDnsThroughVpn == wanted)
+        return;
+    // Outside the lock, as for the routing.
+    m_client->set_dns_through_vpn(wanted);
+    m_sessionDnsThroughVpn = wanted;
 }
 
 void QtTrustTunnelClient::setKillSwitchPortsFromConfig(bool enabled) {

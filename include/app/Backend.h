@@ -75,6 +75,9 @@ class Backend : public QObject {
     // 0 automatic, 1 by the route, 2 always through the VPN, 3 blocked outside
     // the VPN (AppSettings::stun_policy). Applied to a running session at once.
     Q_PROPERTY(int stunPolicy READ stunPolicy WRITE setStunPolicy NOTIFY settingsChanged)
+    // Resolve every name through the VPN, whichever way its traffic goes
+    // (AppSettings::dns_through_vpn). Applied to a running session at once.
+    Q_PROPERTY(bool dnsThroughVpn READ dnsThroughVpn WRITE setDnsThroughVpn NOTIFY settingsChanged)
     Q_PROPERTY(QObject *logModel READ logModel CONSTANT)
     Q_PROPERTY(bool splitEnabled READ splitEnabled WRITE setSplitEnabled NOTIFY splitChanged)
     Q_PROPERTY(QString vpnMode READ vpnMode WRITE setVpnMode NOTIFY splitChanged) // general|selective
@@ -179,6 +182,7 @@ public:
     bool killSwitch() const { return m_settings.killswitch_enabled; }
     bool killSwitchPortsFromConfig() const { return m_settings.killswitch_ports_from_config; }
     int stunPolicy() const { return m_settings.stun_policy; }
+    bool dnsThroughVpn() const { return m_settings.dns_through_vpn; }
     bool loggingEnabled() const { return m_settings.logging_enabled; }
     bool verboseLogs() const { return m_settings.verbose_logs; }
     void setLanguage(const QString &v);
@@ -189,6 +193,7 @@ public:
     void setKillSwitch(bool v);
     void setKillSwitchPortsFromConfig(bool v);
     void setStunPolicy(int v);
+    void setDnsThroughVpn(bool v);
     void setLoggingEnabled(bool v);
     void setVerboseLogs(bool v);
 

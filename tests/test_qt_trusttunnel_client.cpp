@@ -167,6 +167,7 @@ private slots:
     void anEditThatChangesNothingLeavesTheSessionAlone();
     void theStunPolicyFollowsTheSettingAndTheMode();
     void theStunPolicyReachesTheCoreConfigAndTheSession();
+    void dnsThroughVpnReachesTheCoreConfigAndTheSession();
     void theTunnelAddressIsRandomPrivateAndClearOfTheNetworksInUse();
     void eachSessionGetsItsOwnTunnelAddress();
     void splitRoutingChangesTheSessionInOneStep();
@@ -1256,6 +1257,32 @@ void TestQtTrustTunnelClient::theStunPolicyReachesTheCoreConfigAndTheSession()
     beginConnect();
     QTRY_VERIFY_WITH_TIMEOUT(ctl.coreConfigCaptureCount() > captures, kLongWaitMs);
     QCOMPARE(ctl.lastCoreConfig().stun_policy, int(ag::VPN_STUN_BLOCK_OUTSIDE_VPN));
+}
+
+// A session is built with "DNS always through VPN" as set, and a running one is
+// handed every change of it, once.
+void TestQtTrustTunnelClient::dnsThroughVpnReachesTheCoreConfigAndTheSession()
+{
+    auto &ctl = mockcore::Controller::instance();
+    QMetaObject::invokeMethod(m_client, "setDnsThroughVpn", Qt::BlockingQueuedConnection, Q_ARG(bool, true));
+    const quint64 id = connectedWithLiveSession();
+    QVERIFY(id != 0);
+    QVERIFY(ctl.lastCoreConfig().dns_through_vpn);
+    using Change = std::pair<uint64_t, bool>;
+    QTRY_COMPARE(ctl.dnsThroughVpnChanges().size(), size_t(1)); // handed over as the session is adopted
+    QCOMPARE(ctl.dnsThroughVpnChanges().back(), Change(id, true));
+
+    for (int i = 0; i < 2; ++i)
+        QMetaObject::invokeMethod(m_client, "setDnsThroughVpn", Qt::BlockingQueuedConnection, Q_ARG(bool, false));
+    QCOMPARE(ctl.dnsThroughVpnChanges().size(), size_t(2));
+    QCOMPARE(ctl.dnsThroughVpnChanges().back(), Change(id, false));
+
+    requestDisconnect();
+    QTRY_COMPARE_WITH_TIMEOUT(m_lastState, State::Disconnected, kLongWaitMs);
+    const int captures = ctl.coreConfigCaptureCount();
+    beginConnect();
+    QTRY_VERIFY_WITH_TIMEOUT(ctl.coreConfigCaptureCount() > captures, kLongWaitMs);
+    QVERIFY(!ctl.lastCoreConfig().dns_through_vpn);
 }
 
 // The tunnel's own addresses (vpn/tun_address.h): in 10.0.0.0/8 past its

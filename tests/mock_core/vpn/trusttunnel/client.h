@@ -115,6 +115,14 @@ public:
         mockcore::Controller::instance().onSetStunPolicy(m_id, static_cast<int>(policy));
     }
 
+    // Mirrors vendor/trusttunnel/15-*.patch.
+    void set_dns_through_vpn(bool through_vpn)
+    {
+        if (!m_running)
+            return;
+        mockcore::Controller::instance().onSetDnsThroughVpn(m_id, through_vpn);
+    }
+
     void notify_network_change(VpnNetworkState state)
     {
         mockcore::Controller::instance().onNetworkChange(m_id, state);
@@ -157,6 +165,7 @@ private:
         snap.client_random_mask = cfg.location.client_random_mask;
         snap.killswitch_enabled = cfg.killswitch_enabled;
         snap.stun_policy = static_cast<int>(cfg.stun_policy);
+        snap.dns_through_vpn = cfg.dns_through_vpn;
         snap.tun_ipv4_address = cfg.tun_ipv4_address;
         snap.tun_ipv6_address = cfg.tun_ipv6_address;
         snap.mode = static_cast<int>(cfg.mode);

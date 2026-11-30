@@ -370,6 +370,12 @@ private:
                                       Q_ARG(bool, c.value("enabled").toBool()));
             return true;
         }
+        // A missing key reads as false: names are routed as their traffic is.
+        if (cmd == "setDnsThroughVpn") {
+            QMetaObject::invokeMethod(&m_client, "setDnsThroughVpn", Qt::QueuedConnection,
+                                      Q_ARG(bool, c.value("enabled").toBool()));
+            return true;
+        }
         // A missing or unknown value reads as automatic (0).
         if (cmd == "setStunPolicy") {
             QMetaObject::invokeMethod(&m_client, "setStunPolicy", Qt::QueuedConnection,

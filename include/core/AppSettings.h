@@ -32,6 +32,10 @@ struct AppSettings {
     // selective mode), 1 by the route, 2 always through the VPN, 3 blocked
     // outside the VPN. QtTrustTunnelClient::StunPolicySetting.
     int stun_policy = 0;
+    // Resolve every name through the VPN, whichever way its traffic goes. Off:
+    // a name routed around the VPN is resolved around it, by the system's
+    // resolver, which a DNS leak test reports and a provider can spoof.
+    bool dns_through_vpn = false;
 
     // Domain bypass rules: domains matching these patterns skip the VPN tunnel.
     // Supports wildcards: *.example.com, exact: example.com. domain_bypass_rules
