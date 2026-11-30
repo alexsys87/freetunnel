@@ -469,6 +469,10 @@ void QtTrustTunnelClient::adoptAttempt(const AttemptPtr &ctx)
         // over here or not at all.
         m_sessionRouting = ctx->routing;
         applyRoutingToSession();
+        // Not known what the attempt built the session with if a setting changed
+        // while it ran: hand over the current policy, once.
+        m_sessionStunPolicy.reset();
+        applyStunPolicyToSession();
         return;
     case ConnectAttempt::Outcome::Retry:
         scheduleReconnect(ctx->error);

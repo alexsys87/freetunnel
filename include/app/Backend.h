@@ -71,6 +71,10 @@ class Backend : public QObject {
     // lets through. Only the Windows core has such exceptions.
     Q_PROPERTY(bool killSwitchPortsFromConfig READ killSwitchPortsFromConfig WRITE
                        setKillSwitchPortsFromConfig NOTIFY settingsChanged)
+    // What happens to WebRTC's STUN that the routing would send around the VPN:
+    // 0 automatic, 1 by the route, 2 always through the VPN, 3 blocked outside
+    // the VPN (AppSettings::stun_policy). Applied to a running session at once.
+    Q_PROPERTY(int stunPolicy READ stunPolicy WRITE setStunPolicy NOTIFY settingsChanged)
     Q_PROPERTY(QObject *logModel READ logModel CONSTANT)
     Q_PROPERTY(bool splitEnabled READ splitEnabled WRITE setSplitEnabled NOTIFY splitChanged)
     Q_PROPERTY(QString vpnMode READ vpnMode WRITE setVpnMode NOTIFY splitChanged) // general|selective
@@ -174,6 +178,7 @@ public:
     bool startMinimized() const { return m_settings.start_minimized; }
     bool killSwitch() const { return m_settings.killswitch_enabled; }
     bool killSwitchPortsFromConfig() const { return m_settings.killswitch_ports_from_config; }
+    int stunPolicy() const { return m_settings.stun_policy; }
     bool loggingEnabled() const { return m_settings.logging_enabled; }
     bool verboseLogs() const { return m_settings.verbose_logs; }
     void setLanguage(const QString &v);
@@ -183,6 +188,7 @@ public:
     void setStartMinimized(bool v);
     void setKillSwitch(bool v);
     void setKillSwitchPortsFromConfig(bool v);
+    void setStunPolicy(int v);
     void setLoggingEnabled(bool v);
     void setVerboseLogs(bool v);
 

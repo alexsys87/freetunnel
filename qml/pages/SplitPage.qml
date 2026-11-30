@@ -222,6 +222,21 @@ Item {
                                 .arg(backend.activeConfig).arg(splitRoot.profileLabel(backend.activeConfigProfile))
                 }
             }
+            // WebRTC's STUN: a page learns this computer's address from a STUN
+            // server, and a request that goes around the VPN gives away the real
+            // one. The core moves it into the VPN, or refuses it, by this setting
+            // (vendor/trusttunnel/13-*.patch); program rules still win.
+            Dropdown { objectName: "stunPolicy"; label: qsTr("WebRTC (STUN)"); value: String(backend.stunPolicy)
+                shell: splitRoot.shell; theme: splitRoot.theme
+                model: [{v:"0",t:qsTr("Automatic")},{v:"1",t:qsTr("By the route")},
+                        {v:"2",t:qsTr("Always through VPN")},{v:"3",t:qsTr("Blocked outside VPN")}]
+                onPicked: function(v){ backend.stunPolicy = parseInt(v) } }
+            Text {
+                objectName: "stunPolicyHint"
+                Layout.fillWidth: true; Layout.topMargin: 2
+                wrapMode: Text.WordWrap; font.pixelSize: 11; color: theme.textFaint
+                text: qsTr("A browser's WebRTC asks a STUN server for this computer's address, and a page can read it. Sent around the VPN, the request gives away the real address. Automatic sends it through the VPN in \"Bypass VPN\" mode and by the route in \"Through VPN\" mode, where a site reached directly would otherwise see a VPN address beside the real one.")
+            }
             Item { Layout.preferredHeight: 6 }
             SectionLabel { text: qsTr("Profile"); theme: splitRoot.theme }
             Flow {

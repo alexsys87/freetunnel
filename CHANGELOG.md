@@ -5,6 +5,18 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
+## Unreleased
+
+### Security
+
+- **WebRTC no longer gives away the real address through STUN.** A browser
+  asks a STUN server for this computer's address and hands it to the page;
+  when the routing sent that request around the VPN, the page learnt the real
+  address. A new setting on the Split tunnelling page, *WebRTC (STUN)*, moves
+  such requests into the VPN or blocks them. *Automatic*, the default, sends
+  them through the VPN in *Bypass VPN* mode and by the route in *Through VPN*
+  mode. Program rules still win. On Windows, macOS and Linux.
+
 ## 1.5.1
 
 ### Highlights

@@ -27,6 +27,11 @@ struct AppSettings {
     // the other keys a config must not choose for root (qt_trusttunnel_client.cpp);
     // on, the user has said the config is theirs to decide that with.
     bool killswitch_ports_from_config = false;
+    // What the VPN core does with STUN (WebRTC) the routing would send around the
+    // VPN: 0 automatic (through the VPN in general mode, by the route in
+    // selective mode), 1 by the route, 2 always through the VPN, 3 blocked
+    // outside the VPN. QtTrustTunnelClient::StunPolicySetting.
+    int stun_policy = 0;
 
     // Domain bypass rules: domains matching these patterns skip the VPN tunnel.
     // Supports wildcards: *.example.com, exact: example.com. domain_bypass_rules

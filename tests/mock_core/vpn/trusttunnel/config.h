@@ -34,6 +34,7 @@ struct TrustTunnelConfig {
 
     LogLevel loglevel = LOG_LEVEL_INFO;
     uint64_t routing_generation = 0; // vendor/trusttunnel/10-*.patch; never from TOML
+    VpnStunPolicy stun_policy = VPN_STUN_BY_ROUTE; // vendor/trusttunnel/13-*.patch; never from TOML
     // TunListener first, unlike the real one, so that a default-constructed
     // config is a tun config: that is what every test here means by "a config".
     std::variant<TunListener, SocksListener> listener;

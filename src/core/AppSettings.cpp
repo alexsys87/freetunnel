@@ -184,6 +184,9 @@ AppSettings loadAppSettings() {
     out.auto_connect_on_start = s.value("vpn/auto_connect_on_start", false).toBool();
     out.killswitch_enabled = s.value("vpn/killswitch_enabled", true).toBool();
     out.killswitch_ports_from_config = s.value("vpn/killswitch_ports_from_config", false).toBool();
+    out.stun_policy = s.value("vpn/stun_policy", 0).toInt();
+    if (out.stun_policy < 0 || out.stun_policy > 3)
+        out.stun_policy = 0; // a newer or damaged file: automatic
     out.domain_bypass_enabled = s.value("bypass/enabled", true).toBool();
     out.vpn_mode = s.value("bypass/mode", QStringLiteral("general")).toString();
     out.excluded_routes = s.value("routing/excluded_routes", defaultExcludedRoutes()).toStringList();
@@ -221,6 +224,7 @@ void saveAppSettings(const AppSettings &cfg) {
     s.setValue("vpn/auto_connect_on_start", cfg.auto_connect_on_start);
     s.setValue("vpn/killswitch_enabled", cfg.killswitch_enabled);
     s.setValue("vpn/killswitch_ports_from_config", cfg.killswitch_ports_from_config);
+    s.setValue("vpn/stun_policy", cfg.stun_policy);
     s.setValue("bypass/enabled", cfg.domain_bypass_enabled);
     s.setValue("bypass/mode", cfg.vpn_mode);
     s.setValue("routing/excluded_routes", cfg.excluded_routes);
