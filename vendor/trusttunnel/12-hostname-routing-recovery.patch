@@ -1,0 +1,613 @@
+diff --git a/core/include/vpn/internal/utils.h b/core/include/vpn/internal/utils.h
+index 3d8af06..cb4796c 100644
+--- a/core/include/vpn/internal/utils.h
++++ b/core/include/vpn/internal/utils.h
+@@ -62,6 +62,11 @@ inline bool operator!=(const NamePort &lh, const NamePort &rh) {
+ 
+ using TunnelAddress = std::variant<SocketAddress, NamePort>;
+ 
++inline bool is_global_ipv6_unicast(const TunnelAddress &address) {
++    const auto *dst = std::get_if<SocketAddress>(&address);
++    return dst != nullptr && dst->is_ipv6() && (dst->addr()[0] & 0xe0) == 0x20;
++}
++
+ struct TunnelAddressPair {
+     SocketAddress src;
+     TunnelAddress dst;
+diff --git a/core/include/vpn/internal/vpn_connection.h b/core/include/vpn/internal/vpn_connection.h
+index 9e3a058..33cc818 100644
+--- a/core/include/vpn/internal/vpn_connection.h
++++ b/core/include/vpn/internal/vpn_connection.h
+@@ -76,7 +76,8 @@ struct VpnConnection {
+     int uid = 0;
+     DomainExtractor domain_extractor;
+     DomainExtractorResult domain_extractor_result;
+-    uint64_t migrating_client_id = NON_ID;
++    // While migrating, the source holds the candidate server id and the candidate holds the source client id.
++    uint64_t migration_peer_id = NON_ID;
+     std::string app_name;
+     event_loop::AutoTaskId complete_connect_request_task;
+     // This pair of counters is used to make it visible in the logs whether
+@@ -111,6 +112,7 @@ struct UdpVpnConnection : public VpnConnection {
+ };
+ 
+ struct TcpVpnConnection : public VpnConnection {
++    event_loop::AutoTaskId first_client_data_timeout;
+     explicit TcpVpnConnection(TunnelAddressPair);
+ };
+ 
+diff --git a/core/src/fake_upstream.cpp b/core/src/fake_upstream.cpp
+index 095bd2f..c7c4350 100644
+--- a/core/src/fake_upstream.cpp
++++ b/core/src/fake_upstream.cpp
+@@ -32,6 +32,9 @@ void FakeUpstream::close_session() {
+     connections.reserve(m_opening_connections.size() + m_closing_connections.size());
+     connections.insert(m_opening_connections.begin(), m_opening_connections.end());
+     connections.insert(m_closing_connections.begin(), m_closing_connections.end());
++    for (const auto &[id, task] : m_delayed_connections) {
++        connections.insert(id);
++    }
+     for (uint64_t conn : connections) {
+         this->close_connection(conn, true, false);
+     }
+@@ -56,7 +59,20 @@ uint64_t FakeUpstream::open_connection(const TunnelAddressPair *, int, std::stri
+     return id;
+ }
+ 
++void FakeUpstream::delay_opening(uint64_t id, Millis delay) {
++    if (m_opening_connections.erase(id) == 0) {
++        return;
++    }
++    m_delayed_connections.emplace(id, event_loop::schedule(vpn->parameters.ev_loop, [this, id]() {
++        m_delayed_connections.at(id).release();
++        m_delayed_connections.erase(id);
++        uint64_t opened = id;
++        handler.func(handler.arg, SERVER_EVENT_CONNECTION_OPENED, &opened);
++    }, delay));
++}
++
+ void FakeUpstream::close_connection(uint64_t id, bool, bool async) {
++    m_delayed_connections.erase(id);
+     m_opening_connections.erase(id);
+     if (!async) {
+         this->handler.func(this->handler.arg, SERVER_EVENT_CONNECTION_CLOSED, &id);
+diff --git a/core/src/fake_upstream.h b/core/src/fake_upstream.h
+index 66e5a4e..0fafd2c 100644
+--- a/core/src/fake_upstream.h
++++ b/core/src/fake_upstream.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <unordered_map>
+ #include <unordered_set>
+ 
+ #include "vpn/internal/server_upstream.h"
+@@ -16,7 +17,14 @@ public:
+     FakeUpstream(FakeUpstream &&) = delete;
+     FakeUpstream &operator=(FakeUpstream &&) = delete;
+ 
++    /**
++     * Report a connection just opened as opened only after `delay`, not at the next loop iteration.
++     * The application sees the connection accepted that much later; closing it meanwhile cancels it.
++     */
++    void delay_opening(uint64_t id, Millis delay);
++
+ private:
++    std::unordered_map<uint64_t, event_loop::AutoTaskId> m_delayed_connections;
+     std::unordered_set<uint64_t> m_opening_connections;
+     std::unordered_set<uint64_t> m_closing_connections;
+     event_loop::AutoTaskId m_async_task;
+diff --git a/core/src/tunnel.cpp b/core/src/tunnel.cpp
+index 0496f17..024d86e 100644
+--- a/core/src/tunnel.cpp
++++ b/core/src/tunnel.cpp
+@@ -131,7 +131,7 @@ static void destroy_connection(Tunnel *tunnel, uint64_t client_id, uint64_t serv
+         if (conn->flags.test(CONNF_MONITOR_STATS)) {
+             tunnel->statistics_monitor->unregister_conn(conn->client_id, /*do_report*/ true);
+         }
+-        if (!conn->listener.expired() && conn->listener.lock().get() == tunnel->vpn->client_listener.get()) {
++        if (conn->client_id != NON_ID && !conn->listener.expired() && conn->listener.lock() == tunnel->vpn->client_listener) {
+             VpnTunnelConnectionClosedEvent event{
+                     .id = conn->client_id,
+             };
+@@ -423,6 +423,30 @@ static bool is_domain_scannable_port(const Tunnel *self, uint16_t port) {
+     return self->vpn->exclusions_scannable_ports.contains(port);
+ }
+ 
++// How long a local accept is held back when it could make an application give up a working address.
++static constexpr Millis LOCAL_ACCEPT_DELAY{650};
++
++// A connection accepted locally until it shows its host name is accepted before either route is
++// known to reach the destination: a dual-stack application then keeps that IPv6 connection and
++// cancels its IPv4 attempt, and loses both if the route its name selects cannot carry IPv6. Where
++// the route the connection is likely to take (the one its cached hint, or else the mode's default,
++// points to) has IPv4 but cannot carry IPv6, or is the direct one on an uplink whose IPv6 the system
++// reports limited, the accept is delayed: long enough for the application to start its IPv4 attempt,
++// which then wins. An application with only the IPv6 address still gets it, a moment later.
++static bool should_delay_local_accept(const Tunnel *self, const VpnConnection *conn) {
++    if (conn->proto != IPPROTO_TCP || !is_global_ipv6_unicast(conn->addr.dst)) {
++        return false;
++    }
++    const bool suspect = conn->flags.test(CONNF_SUSPECT_EXCLUSION);
++    const bool likely_direct = (self->vpn->domain_filter.get_mode() == VPN_MODE_GENERAL) ? suspect : !suspect;
++    const ServerUpstream *route =
++            likely_direct ? self->vpn->bypass_upstream.get() : self->vpn->endpoint_upstream.get();
++    if (route == nullptr || !route->ip_version_availability.test(IPV4)) {
++        return false;
++    }
++    return !route->ip_version_availability.test(IPV6) || (likely_direct && vpn_network_manager_has_limited_ipv6());
++}
++
+ static void dns_resolver_handler(void *arg, ClientEvent what, void *data) {
+     auto *self = (Tunnel *) arg;
+     self->listener_handler(self->dns_resolver, what, data);
+@@ -582,6 +606,17 @@ static void schedule_send_buffered_data(Tunnel *tunnel, VpnConnection *conn) {
+             });
+ }
+ 
++// A migration candidate has only a server id until its connect succeeds.
++// An error may be the last event it emits (in particular for direct TCP).
++static void abort_migration(Tunnel *self, VpnConnection *candidate) {
++    uint64_t client_id = candidate->migration_peer_id;
++    destroy_connection(self, NON_ID, candidate->server_id);
++    if (auto *source = vpn_connection_get_by_id(self->connections.by_client_id, client_id);
++            source && source->state == CONNS_CONNECTED_MIGRATING) {
++        close_client_side_connection(self, source, utils::AG_ECONNREFUSED, false);
++    }
++}
++
+ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, ServerEvent what, void *data) {
+     switch (what) {
+     case SERVER_EVENT_SESSION_OPENED:
+@@ -637,7 +672,7 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+         }
+         case CONNS_WAITING_RESPONSE_MIGRATING: {
+             VpnConnection *src_conn =
+-                    vpn_connection_get_by_id(this->connections.by_client_id, conn->migrating_client_id);
++                    vpn_connection_get_by_id(this->connections.by_client_id, conn->migration_peer_id);
+             if (src_conn == nullptr) {
+                 log_conn(this, conn, dbg, "Migrating connection closed while had being connecting to another upstream");
+                 upstream->close_connection(id, false, true);
+@@ -646,7 +681,7 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+ 
+             std::swap(conn->client_id, src_conn->client_id);
+             conn->state = CONNS_CONNECTED;
+-            conn->migrating_client_id = NON_ID;
++            conn->migration_peer_id = NON_ID;
+             add_connection(this, conn);
+             if (conn->proto == IPPROTO_UDP) {
+                 std::swap(((UdpVpnConnection *) conn)->buffered_packets,
+@@ -694,6 +729,10 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+         }
+ 
+         log_conn(this, conn, dbg, "Connection closed");
++        if (conn->state == CONNS_WAITING_RESPONSE_MIGRATING) {
++            abort_migration(this, conn);
++            break;
++        }
+         if (std::shared_ptr<ClientListener> listener;
+                 nullptr != vpn_connection_get_by_id(this->connections.by_client_id, conn->client_id)
+                 && nullptr != (listener = conn->listener.lock())) {
+@@ -849,8 +888,6 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+             break;
+         }
+ 
+-        bool need_close_client_side = true;
+-
+         switch (conn->state) {
+         case CONNS_WAITING_RESPONSE: {
+             log_conn(this, conn, dbg, "Failed to make tunnel: {} ({})", safe_to_string_view(event->error.text),
+@@ -861,19 +898,10 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+             log_conn(this, conn, dbg, "Failed to switch upstream: {} ({})", safe_to_string_view(event->error.text),
+                     event->error.code);
+ 
+-            VpnConnection *src_conn =
+-                    vpn_connection_get_by_id(this->connections.by_client_id, conn->migrating_client_id);
+-            if (src_conn == nullptr) {
+-                // do nothing
+-            } else {
+-                upstream->close_connection(src_conn->server_id, false, true);
+-            }
+-
+-            if (std::shared_ptr<ServerUpstream> conn_upstream = conn->upstream.lock(); conn_upstream != nullptr) {
+-                conn_upstream->close_connection(conn->server_id, false, true);
+-            }
+-            need_close_client_side = false;
+-            break;
++            uint64_t failed_id = conn->server_id;
++            abort_migration(this, conn);
++            upstream->close_connection(failed_id, false, true);
++            return;
+         }
+         default:
+             log_conn(this, conn, dbg, "Server closed connection in state: {}, with error: {} ({})",
+@@ -881,13 +909,11 @@ void Tunnel::upstream_handler(const std::shared_ptr<ServerUpstream> &upstream, S
+             break;
+         }
+ 
+-        if (need_close_client_side) {
+-            if (nullptr != vpn_connection_get_by_id(this->connections.by_client_id, conn->client_id)) {
+-                vpn_connection_remove(this->connections.by_server_id, conn->server_id);
+-                close_client_side_connection(this, conn, event->error.code, false);
+-            } else {
+-                destroy_connection(this, conn->client_id, conn->server_id);
+-            }
++        if (vpn_connection_get_by_id(this->connections.by_client_id, conn->client_id) != nullptr) {
++            vpn_connection_remove(this->connections.by_server_id, conn->server_id);
++            close_client_side_connection(this, conn, event->error.code, false);
++        } else {
++            destroy_connection(this, conn->client_id, conn->server_id);
+         }
+ 
+         break;
+@@ -1018,7 +1044,8 @@ static std::shared_ptr<ServerUpstream> select_upstream(
+     sw_conn->upstream = upstream;
+     sw_conn->state = CONNS_WAITING_RESPONSE_MIGRATING;
+     sw_conn->flags.set(CONNF_LOOKINGUP_DOMAIN, conn->flags.test(CONNF_LOOKINGUP_DOMAIN));
+-    sw_conn->migrating_client_id = conn->client_id;
++    sw_conn->migration_peer_id = conn->client_id;
++    conn->migration_peer_id = server_id;
+     sw_conn->app_name = conn->app_name;
+     sw_conn->domain_extractor_result = conn->domain_extractor_result;
+     add_connection(self, sw_conn);
+@@ -1405,6 +1432,9 @@ void Tunnel::complete_connect_request(uint64_t id, std::optional<VpnConnectActio
+         conn->server_id = upstream->open_connection(&conn->addr, conn->proto, conn->app_name);
+         if (conn->server_id == NON_ID) {
+             log_conn(this, conn, dbg, "Upstream failed to open connection");
++        } else if (conn->flags.test(CONNF_FAKE_CONNECTION) && should_delay_local_accept(this, conn)) {
++            log_conn(this, conn, dbg, "Delaying the local accept: IPv6 may not reach the likely route");
++            static_cast<FakeUpstream *>(upstream.get())->delay_opening(conn->server_id, LOCAL_ACCEPT_DELAY);
+         }
+     } else {
+         log_conn(this, conn, dbg, "Upstream was not selected");
+@@ -1507,6 +1537,17 @@ void Tunnel::on_before_endpoint_disconnect(ServerUpstream *upstream) {
+         if (conn == nullptr) {
+             continue;
+         }
++        // A connection accepted locally whose own host name has already chosen the direct route,
++        // and which is moving to it, does not depend on the endpoint either: it stays, and
++        // finishes moving.
++        if (conn->state == CONNS_CONNECTED_MIGRATING && conn->upstream.lock() == this->fake_upstream) {
++            const VpnConnection *target =
++                    vpn_connection_get_by_id(this->connections.by_server_id, conn->migration_peer_id);
++            if (target != nullptr && target->state == CONNS_WAITING_RESPONSE_MIGRATING
++                    && target->migration_peer_id == id && target->upstream.lock() == this->vpn->bypass_upstream) {
++                continue;
++            }
++        }
+         const ServerUpstream *own = conn->upstream.lock().get();
+         const bool independent = own == this->vpn->bypass_upstream.get()
+                 || own == static_cast<ServerUpstream *>(this->dns_handler.get());
+@@ -1689,6 +1730,20 @@ void Tunnel::listener_handler(const std::shared_ptr<ClientListener> &listener, C
+         }
+ 
+         conn->state = CONNS_CONNECTED;
++        if (conn->proto == IPPROTO_TCP && conn->upstream.lock() == this->fake_upstream) {
++            // Server-first protocols cannot supply a hostname while waiting for a greeting.
++            auto *tcp = static_cast<TcpVpnConnection *>(conn);
++            tcp->first_client_data_timeout = event_loop::schedule(this->vpn->parameters.ev_loop, [this, id]() {
++                auto *pending = vpn_connection_get_by_id(this->connections.by_client_id, id);
++                if (pending && pending->state == CONNS_CONNECTED && pending->upstream.lock() == this->fake_upstream) {
++                    static_cast<TcpVpnConnection *>(pending)->first_client_data_timeout.release();
++                    log_conn(this, pending, warn, "No client data to select a route for {}. "
++                            "Set an IP or application rule for server-first protocols.",
++                            tunnel_addr_to_str(&pending->addr.dst));
++                    close_client_side_connection(this, pending, utils::AG_ETIMEDOUT, false);
++                }
++            }, std::chrono::seconds(10));
++        }
+         listener->turn_read(id, true);
+ 
+         if (std::shared_ptr<ServerUpstream> upstream = conn->upstream.lock(); upstream != nullptr) {
+@@ -1711,6 +1766,15 @@ void Tunnel::listener_handler(const std::shared_ptr<ClientListener> &listener, C
+         }
+ 
+         log_conn(this, conn, dbg, "Connection closed");
++        if (conn->state == CONNS_CONNECTED_MIGRATING) {
++            auto *candidate = vpn_connection_get_by_id(this->connections.by_server_id, conn->migration_peer_id);
++            if (candidate != nullptr && candidate->migration_peer_id == id) {
++                candidate->migration_peer_id = NON_ID;
++                if (auto target = candidate->upstream.lock()) {
++                    target->close_connection(candidate->server_id, false, true);
++                }
++            }
++        }
+         if (conn->flags.test(CONNF_SESSION_CLOSED)
+                 || nullptr == vpn_connection_get_by_id(this->connections.by_server_id, conn->server_id)) {
+             destroy_connection(this, id, conn->server_id);
+@@ -1751,6 +1815,9 @@ void Tunnel::listener_handler(const std::shared_ptr<ClientListener> &listener, C
+         }
+ 
+         do_health_check(upstream);
++        if (conn->proto == IPPROTO_TCP && event->length > 0) {
++            static_cast<TcpVpnConnection *>(conn)->first_client_data_timeout.reset();
++        }
+ 
+         if (conn->flags.test(CONNF_LOOKINGUP_DOMAIN)) {
+             bool migrate_to_another_upstream = false;
+diff --git a/core/test/test_tunnel.cpp b/core/test/test_tunnel.cpp
+index ea9b02f..74cfed1 100644
+--- a/core/test/test_tunnel.cpp
++++ b/core/test/test_tunnel.cpp
+@@ -272,6 +272,86 @@ TEST_F(TunnelTest, LocalhostConnection) {
+     ASSERT_GT(bypass_upstream->connections.size(), 0);
+ }
+ 
++class LimitedIpv6Test : public TunnelTest {
++protected:
++    uint32_t previous_interface = 0;
++    void SetUp() override {
++        TunnelTest::SetUp();
++        previous_interface = vpn_network_manager_get_outbound_interface();
++        vpn_network_manager_set_outbound_interface(42);
++        vpn_network_manager_set_limited_ipv6_interface(42);
++        ASSERT_TRUE(vpn.domain_filter.update_exclusions(VPN_MODE_SELECTIVE, "*.example"));
++    }
++    void TearDown() override {
++        vpn_network_manager_set_limited_ipv6_interface(0);
++        vpn_network_manager_set_outbound_interface(previous_interface);
++        TunnelTest::TearDown();
++    }
++    uint64_t request(const char *address) {
++        uint64_t id = vpn.listener_conn_id_generator.get();
++        dst = SocketAddress(address);
++        raise_client_connection(id);
++        tun.complete_connect_request(id, tun.finalize_connect_action({id, VPN_CA_DEFAULT, "app", 1}));
++        run_event_loop_once();
++        return id;
++    }
++};
++
++TEST_F(LimitedIpv6Test, DualStackClientCanRaceWhileIpv6OnlyStillCompletes) {
++    auto v6 = request("[2001:db8::1]:443");
++    auto v4 = request("192.0.2.1:443");
++    EXPECT_FALSE(client_listener->connections[v6].result);
++    EXPECT_EQ(client_listener->connections[v4].result, CCR_PASS);
++    EXPECT_TRUE(bypass_upstream->connections.empty());
++    EXPECT_TRUE(redirect_upstream->connections.empty());
++
++    vpn_event_loop_exit(ev_loop.get(), Millis{850});
++    vpn_event_loop_run(ev_loop.get());
++    EXPECT_EQ(client_listener->connections[v6].result, CCR_PASS);
++}
++
++TEST_F(LimitedIpv6Test, KnownRoutesWaitForTheirPeer) {
++    dst = SocketAddress("[2001:db8::1]:443");
++    for (bool direct : {true, false}) {
++        auto id = vpn.listener_conn_id_generator.get();
++        ASSERT_NO_FATAL_FAILURE(raise_client_connection(id));
++        auto action = direct ? VPN_CA_FORCE_BYPASS : VPN_CA_FORCE_REDIRECT;
++        tun.complete_connect_request(id, tun.finalize_connect_action({id, action, "app", 1}));
++        run_event_loop_once();
++        EXPECT_FALSE(client_listener->connections[id].result);
++        auto upstream = direct ? bypass_upstream : redirect_upstream;
++        ASSERT_FALSE(upstream->connections.empty());
++        auto peer = upstream->connections.back();
++        tun.upstream_handler(upstream, SERVER_EVENT_CONNECTION_OPENED, &peer);
++        EXPECT_EQ(client_listener->connections[id].result, CCR_PASS);
++    }
++}
++
++TEST_F(LimitedIpv6Test, ClientCanCancelWhileWaiting) {
++    auto id = request("[2001:db8::1]:443");
++    ASSERT_FALSE(client_listener->connections[id].result);
++    client_listener->close_connection(id, false, false);
++    vpn_event_loop_exit(ev_loop.get(), Millis{850});
++    vpn_event_loop_run(ev_loop.get());
++    EXPECT_FALSE(client_listener->connections.contains(id));
++    EXPECT_TRUE(bypass_upstream->connections.empty());
++}
++
++TEST_F(LimitedIpv6Test, LocalAddressesUdpAndNewUplinkKeepNormalTiming) {
++    auto local = request("[fd00::1]:443");
++    EXPECT_EQ(client_listener->connections[local].result, CCR_PASS);
++    // UDP is not accepted locally (patch 11): it opens the mode's default route, here the direct
++    // one, at once, and nothing holds it back.
++    connection_protocol = IPPROTO_UDP;
++    const size_t bypasses = bypass_upstream->connections.size();
++    request("[2001:db8::2]:443");
++    EXPECT_EQ(bypasses + 1, bypass_upstream->connections.size());
++    connection_protocol = IPPROTO_TCP;
++    vpn_network_manager_set_outbound_interface(43);
++    auto healthy = request("[2001:db8::3]:443");
++    EXPECT_EQ(client_listener->connections[healthy].result, CCR_PASS);
++}
++
+ class MigrationTest : public TunnelTest {
+ public:
+     uint64_t client_id = NON_ID;
+@@ -342,8 +422,7 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
+     // 4) Connection is closed during the migration
+     tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_CLOSED, &client_id);
+ 
+-    // 5) Complete migration
+-    tun.upstream_handler(bypass_upstream, SERVER_EVENT_CONNECTION_OPENED, &bypass_id);
++    // Both attempts are cancelled even when the destination never responds.
+     ASSERT_EQ(redirect_upstream->connections.end(),
+             std::find(redirect_upstream->connections.begin(), redirect_upstream->connections.end(), redirect_id));
+     ASSERT_EQ(bypass_upstream->last_send, 0);
+@@ -354,7 +433,8 @@ TEST_F(MigrationTest, ClosedDuringMigration) {
+ TEST_F(MigrationTest, ConnectionFailed) {
+     // 4) Failed to connect to host directly
+     ServerError err = {bypass_id, {ag::utils::AG_ECONNREFUSED, "refused"}};
+-    tun.upstream_handler(redirect_upstream, SERVER_EVENT_ERROR, &err);
++    tun.upstream_handler(bypass_upstream, SERVER_EVENT_ERROR, &err);
++    EXPECT_FALSE(client_listener->connections.contains(client_id));
+     ASSERT_EQ(redirect_upstream->connections.end(),
+             std::find(redirect_upstream->connections.begin(), redirect_upstream->connections.end(), redirect_id));
+     ASSERT_EQ(bypass_upstream->last_send, 0);
+@@ -362,6 +442,14 @@ TEST_F(MigrationTest, ConnectionFailed) {
+             std::find(bypass_upstream->connections.begin(), bypass_upstream->connections.end(), bypass_id));
+ }
+ 
++TEST_F(MigrationTest, CandidateClosedWithoutError) {
++    bypass_upstream->close_connection(bypass_id, false, false);
++    EXPECT_FALSE(client_listener->connections.contains(client_id));
++    EXPECT_TRUE(redirect_upstream->connections.empty());
++    EXPECT_TRUE(bypass_upstream->connections.empty());
++    EXPECT_EQ(bypass_upstream->last_send, 0);
++}
++
+ class TestFakeUpstream : public FakeUpstream {
+ public:
+     std::vector<uint64_t> closing_connections;
+@@ -1638,3 +1726,115 @@ TEST_P(FreeTunnelDirectRecovery, KeepsEstablishedDirectTrafficAcrossEndpointReco
+ 
+ INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelDirectRecovery,
+         testing::Combine(testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool()));
++
++
++class HostnameRoutingTest : public TunnelTest {
++protected:
++    uint64_t request(VpnMode mode, const char *rule, const char *address) {
++        vpn.exclusions_mode = mode;
++        EXPECT_TRUE(vpn.domain_filter.update_exclusions(mode, rule));
++        auto id = vpn.listener_conn_id_generator.get();
++        dst = SocketAddress(address);
++        raise_client_connection(id);
++        tun.complete_connect_request(id, tun.finalize_connect_action({id, VPN_CA_DEFAULT, "app", 1}));
++        run_event_loop_once();
++        return id;
++    }
++};
++
++TEST_F(HostnameRoutingTest, SilentClientTimesOutUnlessRouteIsAlreadyKnown) {
++    auto id = request(VPN_MODE_SELECTIVE, "*.example", "192.0.2.1:443");
++    ASSERT_EQ(client_listener->connections[id].result, CCR_PASS);
++    tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &id);
++    vpn_event_loop_exit(ev_loop.get(), Millis{10200});
++    vpn_event_loop_run(ev_loop.get());
++    EXPECT_TRUE(bypass_upstream->connections.empty());
++    EXPECT_TRUE(redirect_upstream->connections.empty());
++    EXPECT_FALSE(client_listener->connections.contains(id));
++    EXPECT_EQ(client_listener->received_bytes, 0u);
++
++    auto control = request(VPN_MODE_GENERAL, "192.0.2.1 localhost", "192.0.2.1:443");
++    ASSERT_EQ(bypass_upstream->connections.size(), 1u);
++    auto peer = bypass_upstream->connections.back();
++    tun.upstream_handler(bypass_upstream, SERVER_EVENT_CONNECTION_OPENED, &peer);
++    tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &control);
++    const uint8_t greeting[] = {'H', 'i', '\n'};
++    ServerReadEvent read{peer, greeting, sizeof(greeting), 0};
++    tun.upstream_handler(bypass_upstream, SERVER_EVENT_READ, &read);
++    EXPECT_EQ(client_listener->received_bytes, sizeof(greeting));
++}
++
++class HostnameRecoveryTest : public HostnameRoutingTest, public testing::WithParamInterface<bool> {};
++TEST_P(HostnameRecoveryTest, DirectTcpWhenEndpointGoesDown) {
++    auto id = request(VPN_MODE_GENERAL, "localhost", "192.0.2.1:443");
++    ASSERT_EQ(client_listener->connections[id].result, CCR_PASS);
++    tun.listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &id);
++    ClientRead read{id, CLIENT_HELLO, sizeof(CLIENT_HELLO), 0}; // SNI localhost matches the bypass rule.
++    tun.listener_handler(client_listener, CLIENT_EVENT_READ, &read);
++    ASSERT_EQ(bypass_upstream->connections.size(), 1u);
++    ASSERT_TRUE(redirect_upstream->connections.empty());
++    auto direct = bypass_upstream->connections.back();
++    if (GetParam()) {
++        tun.upstream_handler(bypass_upstream, SERVER_EVENT_CONNECTION_OPENED, &direct);
++    }
++    tun.on_before_endpoint_disconnect(redirect_upstream.get());
++    tun.upstream_handler(redirect_upstream, SERVER_EVENT_SESSION_CLOSED, nullptr);
++    tun.on_after_endpoint_disconnect(redirect_upstream.get());
++    run_event_loop_once();
++    ASSERT_TRUE(client_listener->connections.contains(id));
++    ASSERT_EQ(bypass_upstream->connections.size(), 1u);
++    if (!GetParam()) {
++        tun.upstream_handler(bypass_upstream, SERVER_EVENT_CONNECTION_OPENED, &direct);
++    }
++    run_event_loop_once();
++    EXPECT_TRUE(client_listener->connections[id].read_enabled);
++    // TCP listeners retain unconsumed bytes while reads are paused.
++    ASSERT_EQ(read.result, 0);
++    tun.listener_handler(client_listener, CLIENT_EVENT_READ, &read);
++    EXPECT_EQ(read.result, sizeof(CLIENT_HELLO));
++    EXPECT_EQ(bypass_upstream->total_sent, sizeof(CLIENT_HELLO));
++    EXPECT_TRUE(redirect_upstream->connections.empty());
++}
++INSTANTIATE_TEST_SUITE_P(Window, HostnameRecoveryTest, testing::Bool());
++
++// The local accept is delayed only where the route the connection is likely to take may not carry
++// IPv6: in general mode that is the endpoint, unless the cached host name points it to the direct route.
++TEST_F(LimitedIpv6Test, GeneralModeDelaysOnlyWhereTheLikelyRouteMayNotCarryIpv6) {
++    ASSERT_TRUE(vpn.domain_filter.update_exclusions(VPN_MODE_GENERAL, "localhost"));
++    auto through_vpn = request("[2001:db8::1]:443");
++    EXPECT_EQ(client_listener->connections[through_vpn].result, CCR_PASS)
++            << "The endpoint carries IPv6: the limited direct IPv6 does not matter";
++
++    vpn.domain_filter.add_resolved_tag({SocketAddress("[2001:db8::2]:443"), "app"}, "localhost");
++    auto likely_direct = request("[2001:db8::2]:443");
++    EXPECT_FALSE(client_listener->connections[likely_direct].result)
++            << "The cached name points it to the direct route, whose IPv6 is limited";
++
++    vpn_network_manager_set_limited_ipv6_interface(0);
++    redirect_upstream->update_ip_availability(IpVersionSet{1 << IPV4});
++    auto ipv4_only_endpoint = request("[2001:db8::3]:443");
++    EXPECT_FALSE(client_listener->connections[ipv4_only_endpoint].result)
++            << "The endpoint cannot carry IPv6";
++    auto ipv4 = request("192.0.2.1:443");
++    EXPECT_EQ(client_listener->connections[ipv4].result, CCR_PASS);
++
++    vpn_event_loop_exit(ev_loop.get(), Millis{850});
++    vpn_event_loop_run(ev_loop.get());
++    EXPECT_EQ(client_listener->connections[likely_direct].result, CCR_PASS);
++    EXPECT_EQ(client_listener->connections[ipv4_only_endpoint].result, CCR_PASS);
++}
++
++// Without a report of limited IPv6, a direct route that carries IPv6 gets the accept at once, and one
++// that has no IPv6 at all is waited for.
++TEST_F(LimitedIpv6Test, SelectiveModeDelaysForADirectRouteWithoutIpv6) {
++    vpn_network_manager_set_limited_ipv6_interface(0);
++    auto healthy = request("[2001:db8::1]:443");
++    EXPECT_EQ(client_listener->connections[healthy].result, CCR_PASS);
++    bypass_upstream->update_ip_availability(IpVersionSet{1 << IPV4});
++    auto ipv4_only_direct = request("[2001:db8::2]:443");
++    EXPECT_FALSE(client_listener->connections[ipv4_only_direct].result);
++    bypass_upstream->update_ip_availability(IpVersionSet{1 << IPV6});
++    auto ipv6_only_direct = request("[2001:db8::3]:443");
++    EXPECT_EQ(client_listener->connections[ipv6_only_direct].result, CCR_PASS)
++            << "With no IPv4 to fall back on, nothing is gained by waiting";
++}
+diff --git a/net/include/net/network_manager.h b/net/include/net/network_manager.h
+index 6510adf..4776b37 100644
+--- a/net/include/net/network_manager.h
++++ b/net/include/net/network_manager.h
+@@ -65,6 +65,11 @@ extern "C" WIN_EXPORT void vpn_network_manager_set_outbound_interface(uint32_t i
+  */
+ uint32_t vpn_network_manager_get_outbound_interface();
+ 
++// Set the physical interface on which IPv4 has Internet access and IPv6 is limited.
++// Zero clears the hint. This only affects timing of speculative TCP handshakes.
++void vpn_network_manager_set_limited_ipv6_interface(uint32_t idx);
++bool vpn_network_manager_has_limited_ipv6();
++
+ using VpnTunnelActivityToken = uint64_t;
+ 
+ /** Invalid tunnel activity token. */
+diff --git a/net/src/network_manager.cpp b/net/src/network_manager.cpp
+index 54eeaa3..d2f6932 100644
+--- a/net/src/network_manager.cpp
++++ b/net/src/network_manager.cpp
+@@ -29,6 +29,7 @@ static struct NetworkManagerHolder {
+     std::mutex guard;
+     ag::LruTimeoutCache<std::string, bool> app_domain_cache;
+     std::atomic<uint32_t> outbound_interface = 0;
++    std::atomic<uint32_t> limited_ipv6_interface = 0;
+     std::mutex tunnel_activity_guard;
+     std::unordered_set<VpnTunnelActivityToken> tunnel_activity_tokens;
+     VpnTunnelActivityToken next_tunnel_activity_token = 1;
+@@ -86,6 +87,15 @@ uint32_t vpn_network_manager_get_outbound_interface() {
+     return g_network_manager_holder.outbound_interface;
+ }
+ 
++void vpn_network_manager_set_limited_ipv6_interface(uint32_t idx) {
++    g_network_manager_holder.limited_ipv6_interface = idx;
++}
++
++bool vpn_network_manager_has_limited_ipv6() {
++    uint32_t limited = g_network_manager_holder.limited_ipv6_interface.load();
++    return limited != 0 && limited == vpn_network_manager_get_outbound_interface();
++}
++
+ VpnTunnelActivityToken vpn_network_manager_acquire_tunnel_activity() {
+     std::scoped_lock l(g_network_manager_holder.tunnel_activity_guard);
+     VpnTunnelActivityToken token;

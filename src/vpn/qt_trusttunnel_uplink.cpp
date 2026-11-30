@@ -24,6 +24,14 @@
 #include "core/NetBind.h"
 #endif
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#endif
+
 #include <QNetworkInterface>
 
 #include <algorithm>
@@ -152,6 +160,12 @@ QtTrustTunnelClient::dnsFailureOutcome(const QString &coreError, QString *error)
 
 void QtTrustTunnelClient::startFollowingUplink()
 {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // A new session knows nothing of the adapter yet: until NetworkManager has
+    // answered, the core takes IPv6 as it finds it.
+    ++m_connectivityQuery;
+    ag::vpn_network_manager_set_limited_ipv6_interface(0);
+#endif
     // Constant off Windows outside the tests, which is all a Linux-configured
     // cppcheck sees.
     // cppcheck-suppress knownConditionTrueFalse
@@ -228,3 +242,66 @@ void QtTrustTunnelClient::reportUplink(uint32_t ifIndex)
                                     .arg(QString::fromStdString(dnsErr->str())));
     m_client->notify_network_change(ag::VPN_NS_CONNECTED);
 }
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+// NetworkManager checks each device's connectivity per address family
+// (Ip4Connectivity, Ip6Connectivity). On an adapter where IPv4 reaches the
+// internet and IPv6 does not (a router handing out addresses with no working
+// IPv6 behind them), a dual-stack application tries IPv6 first; the core then
+// holds back its local accept of a connection that may go directly, so that the
+// application's IPv4 attempt can win. Without NetworkManager (no system bus, or
+// no device for the adapter) nothing is reported, and the core decides by what
+// it knows itself. Asynchronous: the bus must never stall the VPN thread.
+void QtTrustTunnelClient::refreshPhysicalConnectivity()
+{
+    const quint64 query = ++m_connectivityQuery;
+    const uint32_t index = ag::vpn_network_manager_get_outbound_interface();
+    const QString iface = QNetworkInterface::interfaceNameFromIndex(static_cast<int>(index));
+    if (iface.isEmpty()) {
+        ag::vpn_network_manager_set_limited_ipv6_interface(0);
+        return;
+    }
+
+    const QDBusConnection bus = QDBusConnection::systemBus();
+    const QString service = QStringLiteral("org.freedesktop.NetworkManager");
+    QDBusMessage findDevice = QDBusMessage::createMethodCall(
+            service, QStringLiteral("/org/freedesktop/NetworkManager"), service,
+            QStringLiteral("GetDeviceByIpIface"));
+    findDevice << iface;
+    // Still the question to answer: the same session, on the same adapter.
+    const auto current = [this, index, query] {
+        return query == m_connectivityQuery && m_fdWatchdogTimer.isActive()
+                && index == ag::vpn_network_manager_get_outbound_interface();
+    };
+    auto *deviceCall = new QDBusPendingCallWatcher(bus.asyncCall(findDevice, 1000), this);
+    connect(deviceCall, &QDBusPendingCallWatcher::finished, this,
+            [this, bus, service, index, current](QDBusPendingCallWatcher *call) {
+        const QDBusPendingReply<QDBusObjectPath> device = *call;
+        call->deleteLater();
+        if (!current())
+            return;
+        if (device.isError()) {
+            ag::vpn_network_manager_set_limited_ipv6_interface(0);
+            return;
+        }
+        QDBusMessage getAll = QDBusMessage::createMethodCall(
+                service, device.value().path(), QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("GetAll"));
+        getAll << QStringLiteral("org.freedesktop.NetworkManager.Device");
+        auto *propsCall = new QDBusPendingCallWatcher(bus.asyncCall(getAll, 1000), this);
+        connect(propsCall, &QDBusPendingCallWatcher::finished, this,
+                [index, current](QDBusPendingCallWatcher *props) {
+            const QDBusPendingReply<QVariantMap> reply = *props;
+            props->deleteLater();
+            if (!current())
+                return;
+            const QVariantMap values = reply.isError() ? QVariantMap{} : reply.value();
+            const uint ipv4 = values.value(QStringLiteral("Ip4Connectivity")).toUInt();
+            const uint ipv6 = values.value(QStringLiteral("Ip6Connectivity")).toUInt();
+            // NMConnectivityState: unknown 0, none 1, portal 2, limited 3, full 4.
+            const bool limitedIpv6 = ipv4 == 4 && ipv6 >= 1 && ipv6 <= 3;
+            ag::vpn_network_manager_set_limited_ipv6_interface(limitedIpv6 ? index : 0);
+        });
+    });
+}
+#endif

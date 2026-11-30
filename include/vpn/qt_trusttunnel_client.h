@@ -227,6 +227,13 @@ private:
     // network adapter changing, so these (and the followUplink slot) tell it.
     void startFollowingUplink();
     void resetUplinkTracking();
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // Linux: asks NetworkManager whether the outbound adapter has full IPv4 but
+    // only limited IPv6, and tells the core, which then holds back the local
+    // accept of an IPv6 connection that may go directly (core patch 12).
+    void refreshPhysicalConnectivity();
+    quint64 m_connectivityQuery = 0; // a reply to an older query is dropped
+#endif
     void reportUplink(uint32_t ifIndex);
     // What a failed set_system_dns() means for the attempt; may reword `error`.
     static ConnectAttempt::Outcome dnsFailureOutcome(const QString &coreError,

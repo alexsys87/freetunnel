@@ -29,6 +29,12 @@ inline void vpn_network_manager_set_outbound_interface(uint32_t idx)
     mockcore::g_outboundInterface.store(idx);
 }
 
+// The core's hint that the outbound adapter's IPv6 is limited: only its timing
+// of local accepts depends on it, which the mock does not model.
+inline void vpn_network_manager_set_limited_ipv6_interface(uint32_t)
+{
+}
+
 inline bool vpn_network_manager_get_tunnel_active()
 {
     return mockcore::g_tunnelActive.load();
