@@ -18,6 +18,15 @@ compare link at the bottom of its release notes.
   computer's own network changes (another Wi-Fi, a cable), every connection
   is still reset, so that applications reconnect at once. On Windows, macOS
   and Linux.
+- **An application cannot slip around the VPN while you edit the rules.** The
+  programs' rules and the mode and address rules are applied in two places,
+  and an edit reached them one after the other: a connection a program opened
+  in that instant could be routed by half of the edit, and leave the tunnel
+  once, as when one edit both turned on *Through VPN* and listed the program.
+  Now an edit and every routing decision carry a version, and a connection
+  decided under the version before or after the session's is refused; the
+  program connects again a moment later, by the new rules. On Windows, macOS
+  and Linux.
 - **Linux: servers on this machine answer while the VPN is on, and nothing
   goes around it by its source port.** Only SSH and VNC servers (TCP ports
   1–1024 and 5900–5920) could answer connections from the local network or

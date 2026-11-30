@@ -134,6 +134,10 @@ private:
     struct Routing {
         ag::VpnMode mode = ag::VPN_MODE_GENERAL;
         std::string exclusions;
+        // The version of the whole of it, the program rules included
+        // (AppRuleSnapshot::generation): what the core checks every decision of
+        // the connect request handler against (vendor/trusttunnel/10-*.patch).
+        uint64_t generation = 0;
         bool operator==(const Routing &) const = default;
     };
     // One connect attempt, owned entirely by the worker thread that runs it.
@@ -251,6 +255,14 @@ private:
         // user has asked for verbose logs, which is exactly when "what program
         // is this connection?" is the question being investigated.
         bool verbose = false;
+        // The version of the routing these rules belong to, raised on this
+        // object's thread whenever the program rules, the mode or the address and
+        // domain rules change, in the same lock as the rules it versions. Each
+        // decision carries the one it was made under, and the core refuses one
+        // made under any other: a connection decided by rules that are no longer
+        // the session's, or not yet, is rejected rather than routed by the wrong
+        // half of an edit.
+        uint64_t generation = 0;
     };
     std::shared_ptr<AppRuleSnapshot> m_appRules = std::make_shared<AppRuleSnapshot>();
 

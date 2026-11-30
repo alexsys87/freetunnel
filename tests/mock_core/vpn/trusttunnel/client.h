@@ -97,6 +97,16 @@ public:
                                                            std::string(exclusions));
     }
 
+    // Mirrors vendor/trusttunnel/10-*.patch: the same update, with the version of
+    // the routing it is, recorded beside the mode and the list.
+    void update_routing(VpnMode mode, std::string_view exclusions, uint64_t generation)
+    {
+        if (!m_running)
+            return;
+        mockcore::Controller::instance().onUpdateExclusions(m_id, static_cast<int>(mode),
+                                                           std::string(exclusions), generation);
+    }
+
     void notify_network_change(VpnNetworkState state)
     {
         mockcore::Controller::instance().onNetworkChange(m_id, state);

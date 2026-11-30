@@ -305,32 +305,61 @@ void QtTrustTunnelClient::setVpnMode(bool selective) {
                                   Qt::QueuedConnection);
         return;
     }
+    bool changed = false;
     {
         std::lock_guard<std::mutex> lk(m_configMutex);
+        changed = m_selectiveMode != selective;
         storeModeLocked(selective);
     }
-    applyRoutingToSession(); // the core first, as in setSplitRouting()
     // App rules read the mode the same way the routes and domains lists do, so
     // it has to reach their snapshot too — otherwise switching mode would flip
-    // every list except this one.
-    std::lock_guard<std::mutex> lk(m_appRules->mutex);
-    m_appRules->selective = selective;
+    // every list except this one. With a new version, published before the core
+    // is told (see setSplitRouting()).
+    {
+        std::lock_guard<std::mutex> lk(m_appRules->mutex);
+        if (changed || m_appRules->selective != selective) {
+            m_appRules->selective = selective;
+            ++m_appRules->generation;
+        }
+    }
+    applyRoutingToSession();
 }
 
 void QtTrustTunnelClient::setAppRules(const QStringList &rules) {
+    // On this thread, which raises the routing's version (AppRuleSnapshot).
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, rules]() { setAppRules(rules); }, Qt::QueuedConnection);
+        return;
+    }
     // Sanitized here rather than trusted from the IPC: this runs in the
     // elevated helper, and a rule that cannot match is better dropped than
     // carried into a routing decision.
     const QStringList clean = freetunnel::sanitizedAppRules(rules);
-    std::lock_guard<std::mutex> lk(m_appRules->mutex);
-    m_appRules->rules = clean;
+    {
+        std::lock_guard<std::mutex> lk(m_appRules->mutex);
+        if (m_appRules->rules == clean)
+            return;
+        m_appRules->rules = clean;
+        ++m_appRules->generation;
+    }
+    applyRoutingToSession();
 }
 
 void QtTrustTunnelClient::setVpnOnlyApps(const QStringList &rules) {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, rules]() { setVpnOnlyApps(rules); }, Qt::QueuedConnection);
+        return;
+    }
     // Sanitized here, as setAppRules() does: this runs in the elevated helper.
     const QStringList clean = freetunnel::sanitizedAppRules(rules);
-    std::lock_guard<std::mutex> lk(m_appRules->mutex);
-    m_appRules->vpnOnly = clean;
+    {
+        std::lock_guard<std::mutex> lk(m_appRules->mutex);
+        if (m_appRules->vpnOnly == clean)
+            return;
+        m_appRules->vpnOnly = clean;
+        ++m_appRules->generation;
+    }
+    applyRoutingToSession();
 }
 
 void QtTrustTunnelClient::setGeoExclusions(const QString &entries) {
@@ -342,18 +371,26 @@ void QtTrustTunnelClient::setGeoExclusions(const QString &entries) {
         return;
     }
     bool inUse = false;
+    bool changed = false;
     {
         std::lock_guard<std::mutex> lk(m_configMutex);
+        changed = m_geoExclusions != entries.toStdString();
         m_geoExclusions = entries.toStdString();
         inUse = m_useGeo;
         if (m_config.has_value())
             m_config->exclusions = exclusionsLocked();
     }
     // A new edition of a list already in use routes the same way as the last one:
-    // it goes to a running session at once. One not in use waits for the
-    // setSplitRouting() that turns it on, with the mode it is meant for.
-    if (inUse)
+    // it goes to a running session at once, as a new version of the routing. One
+    // not in use waits for the setSplitRouting() that turns it on, with the mode
+    // it is meant for.
+    if (inUse && changed) {
+        {
+            std::lock_guard<std::mutex> lk(m_appRules->mutex);
+            ++m_appRules->generation;
+        }
         applyRoutingToSession();
+    }
 }
 
 void QtTrustTunnelClient::setSplitRouting(const QStringList &domains, bool selective,
@@ -373,32 +410,39 @@ void QtTrustTunnelClient::setSplitRouting(const QStringList &domains, bool selec
     std::transform(domains.cbegin(), domains.cend(), std::back_inserter(exclusions),
                    [](const QString &d) { return d.toStdString(); });
     const QStringList clean = freetunnel::sanitizedAppRules(appRules);
+    bool routingChanged = false;
     {
         std::lock_guard<std::mutex> lk(m_configMutex);
+        const std::string before = exclusionsLocked();
+        const bool modeBefore = m_selectiveMode;
         m_useGeo = useGeo;
         storeExclusionsLocked(std::move(exclusions)); // recomposes, the geo list included
         storeModeLocked(selective);
+        routingChanged = before != exclusionsLocked() || modeBefore != m_selectiveMode;
     }
     // A connection is routed in two places: the program rules decide it when it
     // arrives, on the core wrapper's own thread, and the core applies the mode
     // and the address rules when it completes the connection, on the core's
-    // thread, in the order its queue was filled. So the core is handed the new
-    // mode and addresses first, in one update, and the program rules change
-    // after: any connection decided by the new program rules is completed after
-    // the update, and takes the new mode with them. Taking the last program out
-    // of "Through VPN" is the case this is for; the other order would complete
-    // such a connection with no rule under the old selective mode, which sends it
-    // around the tunnel. What is left: a connection decided by the OLD program
-    // rules in the very moment of the change can still be completed under the
-    // new mode. That routes it as the old or the new settings would, or keeps it
-    // in the tunnel, except when one edit both turns "Through VPN" on and lists a
-    // program in it, as adding the first program with no addresses listed does:
-    // a connection that program starts in that same instant can leave the tunnel
-    // once. Nothing can change both places at once.
+    // thread. Nothing can change both places at once, so the two are tied by a
+    // version instead (vendor/trusttunnel/10-*.patch): the program rules are
+    // published here with a new one, in the lock the handler reads them in, and
+    // the core is then handed the mode and addresses with the same one. Every
+    // decision carries the version it was made under, and the core completes
+    // only one whose version is the session's: a connection decided by the old
+    // program rules after the core has the new mode, or by the new ones before
+    // it has, is rejected, and the program connects again, instead of leaving
+    // the tunnel once, as it could when one edit both turned "Through VPN" on and
+    // listed a program in it.
+    const bool appsSelective = appsMode < 0 ? selective : appsMode == 1;
+    {
+        std::lock_guard<std::mutex> lk(m_appRules->mutex);
+        if (routingChanged || m_appRules->rules != clean || m_appRules->selective != appsSelective) {
+            m_appRules->rules = clean;
+            m_appRules->selective = appsSelective;
+            ++m_appRules->generation;
+        }
+    }
     applyRoutingToSession();
-    std::lock_guard<std::mutex> lk(m_appRules->mutex);
-    m_appRules->rules = clean;
-    m_appRules->selective = appsMode < 0 ? selective : appsMode == 1;
 }
 
 void QtTrustTunnelClient::applyRoutingToSession() {
@@ -416,10 +460,15 @@ void QtTrustTunnelClient::applyRoutingToSession() {
         wanted.mode = m_selectiveMode ? ag::VPN_MODE_SELECTIVE : ag::VPN_MODE_GENERAL;
         wanted.exclusions = exclusionsLocked();
     }
-    // The GUI sends every list again after any split-tunnelling edit, a program
-    // rule included. The core resets every connection it carries when it takes
-    // new exclusions, so passing on one that changes nothing would cut them all
-    // for an edit that did not concern them.
+    {
+        std::lock_guard<std::mutex> lk(m_appRules->mutex);
+        wanted.generation = m_appRules->generation;
+    }
+    // The GUI sends every list again after any split-tunnelling edit; one that
+    // changes nothing raised no version and needs no update. An edit of the
+    // program rules alone is handed over with the same mode and list and its new
+    // version: the core then keeps its connections, and resets them only when
+    // the mode or the list itself changed (vendor/trusttunnel/10-*.patch).
     if (wanted == m_sessionRouting)
         return;
     // Outside the lock: the core takes its own, and m_configMutex is never held
@@ -431,14 +480,12 @@ void QtTrustTunnelClient::applyRoutingToSession() {
     // succession (a burst of commands from the GUI, or an edit right after the
     // hand-over at adoption) can reach the session as the second alone. For what
     // the session ends up routing by, that loses nothing: every update carries
-    // the whole of it, the mode and the full list, never just what one edit
-    // changed, and m_sessionRouting is the last update handed over, which is the
-    // one the core keeps, so the check above stays right. What it can cost is
-    // the order the program rules rely on (setSplitRouting()): a connection
-    // decided by the overtaken edit's program rules is completed under the mode
-    // from before it. That is the same instant an edit already has, and it needs
-    // two edits within one turn of the core's loop.
-    m_client->update_exclusions(wanted.mode, wanted.exclusions);
+    // the whole of it, the mode, the full list and the version, never just what
+    // one edit changed, and m_sessionRouting is the last update handed over,
+    // which is the one the core keeps, so the check above stays right. A
+    // decision made under an overtaken edit's version is rejected by the core,
+    // whose version is the last one.
+    m_client->update_routing(wanted.mode, wanted.exclusions, wanted.generation);
     m_sessionRouting = std::move(wanted);
 }
 
