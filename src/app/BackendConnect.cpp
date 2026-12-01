@@ -181,6 +181,7 @@ void Backend::onConnectTomlReady(quint64 generation, const freetunnel::ConnectCo
     m_client.setKillSwitch(m_settings.killswitch_enabled);
     m_client.setKillSwitchPortsFromConfig(m_settings.killswitch_ports_from_config);
     m_client.setStunPolicy(m_settings.stun_policy);
+    m_client.setDnsThroughVpn(m_settings.dns_through_vpn);
     m_client.setLogLevel(m_settings.verbose_logs ? QStringLiteral("info") : QStringLiteral("warn"));
     m_client.setSessionLogging(m_settings.logging_enabled);
     m_client.connectVpn();

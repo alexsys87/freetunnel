@@ -1364,6 +1364,14 @@
         <translation>WebRTC в браузере спрашивает у STUN-сервера адрес этого компьютера, и страница может его прочитать. Если запрос идёт мимо VPN, он выдаёт настоящий адрес. «Авто» отправляет его через VPN в режиме «Без VPN» и по маршруту в режиме «Через VPN»: иначе сайт, открытый напрямую, увидел бы рядом с настоящим адресом адрес VPN.</translation>
     </message>
     <message>
+        <source>DNS always through VPN</source>
+        <translation>DNS всегда через VPN</translation>
+    </message>
+    <message>
+        <source>Every site&apos;s address is looked up through the VPN, also for sites the rules send directly: a DNS leak test sees no lookups from this network, and the provider cannot answer for blocked sites. A direct site may then load from a server nearer the VPN than to you.</source>
+        <translation>Адреса всех сайтов запрашиваются через VPN, даже для сайтов, которые правила отправляют напрямую: тест на утечку DNS не увидит запросов из этой сети, а провайдер не сможет подменить ответ для заблокированных сайтов. Прямой сайт при этом может загружаться с сервера, который ближе к VPN, чем к вам.</translation>
+    </message>
+    <message>
         <source>Applications — VPN only</source>
         <translation>Приложения — только через VPN</translation>
     </message>

@@ -430,8 +430,8 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-fourteen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), four in its routing (`core/`), two in both the routing and the
+fifteen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), four in its routing (`core/`), three in both the routing and the
 wrapper, and one in both the routing and the network layer:
 
 | Patch | What it adds |
@@ -450,6 +450,7 @@ wrapper, and one in both the routing and the network layer:
 | `12-hostname-routing-recovery.patch` | What 11's local accept needs around it: a TCP connection accepted locally that sends nothing within 10 seconds (a protocol where the server speaks first) is closed, with a log line saying to give it an IP or application rule; an IPv6 one is accepted 650 ms late when the route it is likely to take cannot carry IPv6, or is the direct one on an adapter whose IPv6 the system reports limited (`vpn_network_manager_set_limited_ipv6_interface()`; on Linux the client asks NetworkManager), so that a dual-stack application's IPv4 attempt can win; one whose name has chosen the direct route finishes moving to it while the endpoint reconnects; and a connection moving to another route is closed with that move when it fails or the application closes it, on both sides |
 | `13-stun-policy.patch` | A STUN policy (`VpnStunPolicy`, `vpn_set_stun_policy()`, taken live): a UDP flow the routing sends directly, not an application rule, whose first datagram is a STUN message (RFC 5389's magic cookie, on any port) is moved into the VPN, or refused as unreachable, so that WebRTC cannot learn the real address from a STUN server; with the VPN down it is closed, never sent directly |
 | `14-tun-address.patch` | The embedder can give the tunnel interface its own addresses (`tun_ipv4_address`, `tun_ipv6_address`) instead of the core's 172.16.219.2 and fd01::2, the same on every machine; the client picks random ones in 10.0.0.0/8 and fd00::/8 for each session, clear of the networks in use (`include/vpn/tun_address.h`) |
+| `15-dns-through-vpn.patch` | `VpnSettings.dns_through_vpn` and `vpn_set_dns_through_vpn()`, taken live: every name an application asks for is resolved as a VPN name, through the VPN while the endpoint is up and under the kill switch while it is not, whichever way the rules then route its traffic |
 
 Rules:
 

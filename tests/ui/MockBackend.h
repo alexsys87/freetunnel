@@ -40,6 +40,7 @@ class MockBackend : public QObject {
     Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY settingsChanged)
     Q_PROPERTY(bool killSwitch READ killSwitch WRITE setKillSwitch NOTIFY settingsChanged)
     Q_PROPERTY(int stunPolicy READ stunPolicy WRITE setStunPolicy NOTIFY settingsChanged)
+    Q_PROPERTY(bool dnsThroughVpn READ dnsThroughVpn WRITE setDnsThroughVpn NOTIFY settingsChanged)
     Q_PROPERTY(bool killSwitchPortsFromConfig READ killSwitchPortsFromConfig WRITE
                        setKillSwitchPortsFromConfig NOTIFY settingsChanged)
     Q_PROPERTY(QObject *logModel READ logModel CONSTANT)
@@ -142,6 +143,14 @@ public:
     void setAutoConnect(bool v);
     bool killSwitch() const { return m_killSwitch; }
     void setKillSwitch(bool v);
+    bool dnsThroughVpn() const { return m_dnsThroughVpn; }
+    void setDnsThroughVpn(bool v)
+    {
+        if (m_dnsThroughVpn == v)
+            return;
+        m_dnsThroughVpn = v;
+        emit settingsChanged();
+    }
     int stunPolicy() const { return m_stunPolicy; }
     void setStunPolicy(int v)
     {
@@ -510,6 +519,7 @@ private:
     bool m_killSwitch = false;
     bool m_killSwitchPortsFromConfig = false;
     int m_stunPolicy = 0;
+    bool m_dnsThroughVpn = false;
     bool m_loggingEnabled = true;
     QString m_activeConfigProfile = QStringLiteral("Default");
     QString m_updateState;

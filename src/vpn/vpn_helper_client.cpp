@@ -278,6 +278,14 @@ void VpnHelperClient::setStunPolicy(int setting) {
     }
 }
 
+void VpnHelperClient::setDnsThroughVpn(bool enabled) {
+    m_dnsThroughVpn = enabled;
+    if (m_helloAcked) {
+        QJsonObject c; c["cmd"] = "setDnsThroughVpn"; c["enabled"] = enabled;
+        send(c);
+    }
+}
+
 void VpnHelperClient::setLogLevel(const QString &level) {
     m_logLevel = level;
     if (m_helloAcked) {
@@ -612,6 +620,7 @@ void VpnHelperClient::handleReadyEvent()
     setKillSwitch(m_killSwitch);
     setKillSwitchPortsFromConfig(m_killSwitchPortsFromConfig);
     setStunPolicy(m_stunPolicy);
+    setDnsThroughVpn(m_dnsThroughVpn);
     setLogLevel(m_logLevel);
     setExtraExclusions(m_exclusions);
     setExcludedRoutes(m_excludedRoutes);

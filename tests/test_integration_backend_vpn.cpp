@@ -49,6 +49,7 @@ private slots:
     void togglingTheKillSwitchWhileConnectedReachesTheCore();
     void theConfigsKillSwitchPortsSettingReachesTheHelperAndTheLiveSession();
     void theStunPolicyReachesTheHelperLiveWithoutARebuild();
+    void dnsThroughVpnReachesTheHelperLiveWithoutARebuild();
     void configSwitchSuppressesCoreDisconnectToast();
     void aSwitchToAFailingServerSaysSoAndTheNextPickStillSwitches();
     void aSecondPickWhileTheFirstReadsItsPasswordWins();
@@ -484,6 +485,61 @@ void TestIntegrationBackendVpn::theStunPolicyReachesTheHelperLiveWithoutARebuild
     // Out of range: ignored.
     backend.setStunPolicy(7);
     QCOMPARE(backend.stunPolicy(), 3);
+
+    backend.disconnectVpn();
+    QVERIFY(QTest::qWaitFor([&]() { return !backend.connected() && !backend.connecting(); }, 5000));
+    backend.prepareQuit();
+    qunsetenv("FT_TEST_HELPER_PORT");
+    qunsetenv("FT_TEST_HELPER_TOKEN");
+}
+
+// "DNS always through VPN" goes the STUN policy's way: from the settings file on
+// connect, and live, without a rebuild.
+void TestIntegrationBackendVpn::dnsThroughVpnReachesTheHelperLiveWithoutARebuild()
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(base);
+    QString configPath;
+    QVERIFY(writeTestConfig(base, QStringLiteral("dnsvpn.example"), &configPath));
+    QVERIFY(freetunnel::CredentialStore::storePassword(configPath, QStringLiteral("secret")));
+
+    saveStoredConfigs({configPath});
+    AppSettings settings = loadAppSettings();
+    settings.last_config_path = configPath;
+    settings.dns_through_vpn = true;
+    saveAppSettings(settings);
+    const auto restore = qScopeGuard([] {
+        AppSettings s = loadAppSettings();
+        s.dns_through_vpn = false;
+        saveAppSettings(s);
+    });
+
+    const QString token = QStringLiteral("backend-dnsvpn-token");
+    MockHelperServer server(token);
+    QVERIFY(server.listen());
+    qputenv("FT_TEST_HELPER_PORT", QByteArray::number(server.port()));
+    qputenv("FT_TEST_HELPER_TOKEN", token.toUtf8());
+
+    Backend backend;
+    QVERIFY(backend.dnsThroughVpn());
+    backend.connectVpn();
+    QVERIFY(QTest::qWaitFor([&]() { return backend.connected(); }, 10000));
+    const QJsonObject sent = server.lastMessageFor(QStringLiteral("setDnsThroughVpn"));
+    QVERIFY2(sent.contains(QStringLiteral("enabled")), "connect never told the helper how to route DNS");
+    QCOMPARE(sent.value(QStringLiteral("enabled")).toBool(), true);
+    const int connectsBefore = server.connectCount();
+
+    backend.setDnsThroughVpn(false);
+    QVERIFY(QTest::qWaitFor(
+            [&]() {
+                return !server.lastMessageFor(QStringLiteral("setDnsThroughVpn")).value(QStringLiteral("enabled")).toBool(true);
+            },
+            10000));
+    QVERIFY(!backend.dnsThroughVpn());
+    QVERIFY(!loadAppSettings().dns_through_vpn);
+    QTest::qWait(200);
+    QCOMPARE(server.connectCount(), connectsBefore);
+    QVERIFY(backend.connected());
 
     backend.disconnectVpn();
     QVERIFY(QTest::qWaitFor([&]() { return !backend.connected() && !backend.connecting(); }, 5000));

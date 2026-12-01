@@ -482,6 +482,8 @@ void QtTrustTunnelClient::adoptAttempt(const AttemptPtr &ctx)
         // while it ran: hand over the current policy, once.
         m_sessionStunPolicy.reset();
         applyStunPolicyToSession();
+        m_sessionDnsThroughVpn.reset();
+        applyDnsThroughVpnToSession();
         return;
     case ConnectAttempt::Outcome::Retry:
         scheduleReconnect(ctx->error);

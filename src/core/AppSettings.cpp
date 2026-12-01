@@ -187,6 +187,7 @@ AppSettings loadAppSettings() {
     out.stun_policy = s.value("vpn/stun_policy", 0).toInt();
     if (out.stun_policy < 0 || out.stun_policy > 3)
         out.stun_policy = 0; // a newer or damaged file: automatic
+    out.dns_through_vpn = s.value("vpn/dns_through_vpn", false).toBool();
     out.domain_bypass_enabled = s.value("bypass/enabled", true).toBool();
     out.vpn_mode = s.value("bypass/mode", QStringLiteral("general")).toString();
     out.excluded_routes = s.value("routing/excluded_routes", defaultExcludedRoutes()).toStringList();
@@ -225,6 +226,7 @@ void saveAppSettings(const AppSettings &cfg) {
     s.setValue("vpn/killswitch_enabled", cfg.killswitch_enabled);
     s.setValue("vpn/killswitch_ports_from_config", cfg.killswitch_ports_from_config);
     s.setValue("vpn/stun_policy", cfg.stun_policy);
+    s.setValue("vpn/dns_through_vpn", cfg.dns_through_vpn);
     s.setValue("bypass/enabled", cfg.domain_bypass_enabled);
     s.setValue("bypass/mode", cfg.vpn_mode);
     s.setValue("routing/excluded_routes", cfg.excluded_routes);

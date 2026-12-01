@@ -35,6 +35,7 @@ struct TrustTunnelConfig {
     LogLevel loglevel = LOG_LEVEL_INFO;
     uint64_t routing_generation = 0; // vendor/trusttunnel/10-*.patch; never from TOML
     VpnStunPolicy stun_policy = VPN_STUN_BY_ROUTE; // vendor/trusttunnel/13-*.patch; never from TOML
+    bool dns_through_vpn = false; // vendor/trusttunnel/15-*.patch; never from TOML
     std::string tun_ipv4_address; // vendor/trusttunnel/14-*.patch; never from TOML
     std::string tun_ipv6_address;
     // TunListener first, unlike the real one, so that a default-constructed

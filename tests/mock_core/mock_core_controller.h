@@ -42,6 +42,7 @@ struct CoreConfigSnapshot {
     bool captured = false; // false until a core client was actually built
     bool killswitch_enabled = false;
     int stun_policy = -1; // ag::VpnStunPolicy
+    bool dns_through_vpn = false;
     std::string tun_ipv4_address; // the tunnel interface's own, "" for the core's
     std::string tun_ipv6_address;
     int mode = -1;     // ag::VpnMode
@@ -106,6 +107,7 @@ public:
         ag::g_mockActiveIfLooks.store(0);
         m_updates.clear();
         m_stunPolicies.clear();
+        m_dnsThroughVpn.clear();
         m_updateHook = nullptr;
     }
 
@@ -477,6 +479,19 @@ public:
         m_stunPolicies.emplace_back(id, policy);
     }
 
+    // TrustTunnelClient::set_dns_through_vpn() on a running session, in order.
+    void onSetDnsThroughVpn(uint64_t id, bool through_vpn)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_dnsThroughVpn.emplace_back(id, through_vpn);
+    }
+
+    std::vector<std::pair<uint64_t, bool>> dnsThroughVpnChanges()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_dnsThroughVpn;
+    }
+
     std::vector<std::pair<uint64_t, int>> stunPolicies()
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -652,6 +667,7 @@ private:
     int m_verifyCalls = 0;
     std::vector<ExclusionsUpdate> m_updates;
     std::vector<std::pair<uint64_t, int>> m_stunPolicies;
+    std::vector<std::pair<uint64_t, bool>> m_dnsThroughVpn;
     std::function<void(uint64_t)> m_updateHook;
 };
 
