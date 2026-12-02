@@ -68,6 +68,11 @@ private slots:
     void settingsPageLoads();
     void logsPageLoads();
     void createConfigOverlayLoads();
+    void theAddMenuOffersASubscription();
+    void aSubscriptionUrlIsHandedToTheBackend();
+    void aSubscriptionIsFetchedOnlyOnAClick();
+    void aSubscriptionMovingTheServerIsAsked();
+    void theEditorOffersSubscriptionActionsForALinkedConfig();
     void mainWindowLoads();
     void mainWindowPageNavigation();
     void closingTheWindowQuitsWhenThereIsNoTray();
@@ -2473,7 +2478,7 @@ void TestQmlUi::theImportMenuIsAsWideAsItsItems()
     QTRY_VERIFY(menu->isVisible());
     qreal widest = 0;
     for (const QString &label : {QStringLiteral("Paste from clipboard"), QStringLiteral("From file…"),
-                                 QStringLiteral("Create new…")}) {
+                                 QStringLiteral("Subscription…"), QStringLiteral("Create new…")}) {
         QQuickItem *text = textIn(menu, label);
         QVERIFY2(text, qPrintable(label));
         widest = std::max(widest, text->implicitWidth());
@@ -5241,6 +5246,201 @@ void TestQmlUi::theSpeedGraphSitsOverTheTiles()
     auto *canvas = namedIn(page, QStringLiteral("speedGraphCanvas"));
     QVERIFY(canvas);
     QCOMPARE(canvas->property("down").toList().size(), 60);
+    delete root;
+}
+
+// ---- subscriptions -----------------------------------------------------------
+
+// The add menu's "Subscription…" opens the card for its URL.
+void TestQmlUi::theAddMenuOffersASubscription()
+{
+    m_shell.setOverlay(QString());
+    QObject *root = loadPage("pages/ConfigsPage.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    auto *page = showInWindow(root, window, 400, 460);
+    QVERIFY(page);
+    auto *menu = root->findChild<QQuickItem *>(QStringLiteral("importMenu"));
+    QVERIFY(menu);
+    menu->setProperty("open", true);
+    QTRY_VERIFY(menu->isVisible());
+    auto *row = root->findChild<QQuickItem *>(QStringLiteral("addSubscription"));
+    QVERIFY(row);
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(row));
+    QCOMPARE(m_shell.overlay(), QStringLiteral("subscription"));
+    QTRY_VERIFY(!menu->property("open").toBool());
+    m_shell.setOverlay(QString());
+    delete root;
+}
+
+// Add hands the URL to the backend, which asks before it fetches anything, and
+// the card closes; with nothing typed there is nothing to add.
+void TestQmlUi::aSubscriptionUrlIsHandedToTheBackend()
+{
+    m_backend.begunSubscriptions.clear();
+    m_shell.setOverlay(QStringLiteral("subscription"));
+    QObject *root = loadPage("SubscriptionOverlay.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    QVERIFY(showInWindow(root, window, 400, 460));
+    auto *add = root->findChild<QQuickItem *>(QStringLiteral("subscriptionAdd"));
+    QVERIFY(add);
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(add));
+    QVERIFY(m_backend.begunSubscriptions.isEmpty());
+    QCOMPARE(m_shell.overlay(), QStringLiteral("subscription"));
+
+    QObject *source = root->findChild<QObject *>(QStringLiteral("subscriptionSource"));
+    QVERIFY(source);
+    source->setProperty("text", QStringLiteral("  https://user:secret@sub.example.com/subscription  "));
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(add));
+    QCOMPARE(m_backend.begunSubscriptions,
+             QStringList{QStringLiteral("https://user:secret@sub.example.com/subscription")});
+    QCOMPARE(m_shell.overlay(), QString());
+    delete root;
+}
+
+// The backend's question before a fetch: Continue fetches, Cancel lets the import
+// go, and neither happens on a Return the page could have had held down.
+void TestQmlUi::aSubscriptionIsFetchedOnlyOnAClick()
+{
+    m_backend.fetchedSubscriptions.clear();
+    m_backend.canceledSubscriptions.clear();
+    QQmlComponent component(&m_engine, QUrl(QStringLiteral("qrc:/Main.qml")));
+    QVERIFY2(component.isReady(), component.errorString().toUtf8().constData());
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(!root.isNull(), component.errorString().toUtf8().constData());
+    auto *window = qobject_cast<QQuickWindow *>(root.data());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QObject *dialog = root->findChild<QObject *>(QStringLiteral("windowConfirm"));
+    QVERIFY(dialog);
+
+    const QVariantMap details{{QStringLiteral("origin"), QStringLiteral("https://sub.example.com/subscription")}};
+    QVERIFY(QMetaObject::invokeMethod(&m_backend, "subscriptionConsentRequired",
+                                      Q_ARG(QString, QStringLiteral("subscription:one")),
+                                      Q_ARG(QVariantMap, details)));
+    QVERIFY(dialog->property("visible").toBool());
+    QVERIFY2(dialog->property("text").toString().contains(QStringLiteral("https://sub.example.com/subscription")),
+             qPrintable(dialog->property("text").toString()));
+    QTRY_VERIFY(dialog->property("armed").toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(dialog->property("visible").toBool());
+    QVERIFY(m_backend.fetchedSubscriptions.isEmpty());
+    auto *cancel = dialog->findChild<QQuickItem *>(QStringLiteral("cancelButton"));
+    QVERIFY(cancel);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centreOf(cancel));
+    QVERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(m_backend.canceledSubscriptions, QStringList{QStringLiteral("subscription:one")});
+    QVERIFY(m_backend.fetchedSubscriptions.isEmpty());
+
+    QVERIFY(QMetaObject::invokeMethod(&m_backend, "subscriptionConsentRequired",
+                                      Q_ARG(QString, QStringLiteral("subscription:two")),
+                                      Q_ARG(QVariantMap, details)));
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QTRY_VERIFY(dialog->property("armed").toBool());
+    auto *confirm = dialog->findChild<QQuickItem *>(QStringLiteral("confirmButton"));
+    QVERIFY(confirm);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centreOf(confirm));
+    QCOMPARE(m_backend.fetchedSubscriptions, QStringList{QStringLiteral("subscription:two")});
+    QCOMPARE(m_backend.canceledSubscriptions.size(), 1);
+}
+
+// A refresh that would put a config on another server waits for the answer, and
+// each button gives its own.
+void TestQmlUi::aSubscriptionMovingTheServerIsAsked()
+{
+    m_backend.hostnameAnswers.clear();
+    QQmlComponent component(&m_engine, QUrl(QStringLiteral("qrc:/Main.qml")));
+    QVERIFY2(component.isReady(), component.errorString().toUtf8().constData());
+    QScopedPointer<QObject> root(component.create());
+    QVERIFY2(!root.isNull(), component.errorString().toUtf8().constData());
+    auto *window = qobject_cast<QQuickWindow *>(root.data());
+    QVERIFY(window);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QObject *dialog = root->findChild<QObject *>(QStringLiteral("windowConfirm"));
+    QVERIFY(dialog);
+
+    QVERIFY(QMetaObject::invokeMethod(&m_backend, "subscriptionHostnameChanged",
+                                      Q_ARG(QString, QStringLiteral("/mock/a.toml")),
+                                      Q_ARG(QString, QStringLiteral("old.example.com")),
+                                      Q_ARG(QString, QStringLiteral("new.example.com"))));
+    QVERIFY(dialog->property("visible").toBool());
+    const QString text = dialog->property("text").toString();
+    QVERIFY2(text.contains(QStringLiteral("old.example.com")) && text.contains(QStringLiteral("new.example.com")),
+             qPrintable(text));
+    QTRY_VERIFY(dialog->property("armed").toBool());
+    auto *keep = dialog->findChild<QQuickItem *>(QStringLiteral("alternateButton"));
+    QVERIFY(keep);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centreOf(keep));
+    QCOMPARE(m_backend.hostnameAnswers.size(), 1);
+    QCOMPARE(m_backend.hostnameAnswers.first().first, QStringLiteral("/mock/a.toml"));
+    QVERIFY(!m_backend.hostnameAnswers.first().second);
+
+    QVERIFY(QMetaObject::invokeMethod(&m_backend, "subscriptionHostnameChanged",
+                                      Q_ARG(QString, QStringLiteral("/mock/a.toml")),
+                                      Q_ARG(QString, QStringLiteral("old.example.com")),
+                                      Q_ARG(QString, QStringLiteral("new.example.com"))));
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QTRY_VERIFY(dialog->property("armed").toBool());
+    auto *apply = dialog->findChild<QQuickItem *>(QStringLiteral("confirmButton"));
+    QVERIFY(apply);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centreOf(apply));
+    QCOMPARE(m_backend.hostnameAnswers.size(), 2);
+    QVERIFY(m_backend.hostnameAnswers.last().second);
+}
+
+// A config that updates from a subscription: the editor holds its updates while
+// it is open, and offers a refresh and a way to stop them. Others show neither.
+void TestQmlUi::theEditorOffersSubscriptionActionsForALinkedConfig()
+{
+    const QStringList saved = m_backend.configs();
+    m_backend.setConfigs({QStringLiteral("Linked"), QStringLiteral("Plain")});
+    m_backend.subscriptionPaths = {m_backend.configPath(0)};
+    m_backend.refreshedSubscriptions.clear();
+    m_backend.detachedSubscriptions.clear();
+    m_backend.configOpenInEditor.clear();
+    const auto restore = qScopeGuard([this, saved] {
+        m_backend.subscriptionPaths.clear();
+        m_backend.setConfigs(saved);
+        m_shell.setEditIndex(-1);
+        m_shell.setOverlay(QString());
+    });
+
+    m_shell.setEditIndex(1);
+    m_shell.setOverlay(QStringLiteral("create"));
+    {
+        QObject *root = loadPage("CreateConfigOverlay.qml");
+        QVERIFY(root);
+        QQuickWindow window;
+        QVERIFY(showInWindow(root, window, 420, 1400));
+        auto *actions = root->findChild<QQuickItem *>(QStringLiteral("subscriptionActions"));
+        QVERIFY(actions);
+        QVERIFY(!actions->isVisible());
+        QCOMPARE(m_backend.configOpenInEditor, m_backend.configPath(1));
+        delete root;
+        QCOMPARE(m_backend.configOpenInEditor, QString());
+    }
+
+    m_shell.setEditIndex(0);
+    m_shell.setOverlay(QStringLiteral("create"));
+    QObject *root = loadPage("CreateConfigOverlay.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    QVERIFY(showInWindow(root, window, 420, 1400));
+    auto *actions = root->findChild<QQuickItem *>(QStringLiteral("subscriptionActions"));
+    QVERIFY(actions);
+    QVERIFY(actions->isVisible());
+    QCOMPARE(m_backend.configOpenInEditor, m_backend.configPath(0));
+    auto *refresh = root->findChild<QQuickItem *>(QStringLiteral("refreshSubscriptionAction"));
+    QVERIFY(refresh);
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(refresh));
+    QCOMPARE(m_backend.refreshedSubscriptions, QStringList{m_backend.configPath(0)});
+    QCOMPARE(m_backend.configOpenInEditor, QString());
+    QCOMPARE(m_shell.overlay(), QString());
     delete root;
 }
 

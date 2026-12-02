@@ -7,6 +7,16 @@ compare link at the bottom of its release notes.
 
 ## 1.6.0
 
+### Added
+
+- **Subscriptions.** Configs → + → *Subscription…* adds a server from a
+  TrustTunnel subscription address, and a tt:// link or an endpoint's exported
+  file that carries one now offers it too. FreeTunnel asks before it fetches
+  the address, keeps it in the system's credential store, and refreshes the
+  config from it; a refresh that would move the config to another server asks
+  first. The config editor has *Refresh subscription* and *Stop updates* for a
+  config that follows one. On Windows, macOS and Linux.
+
 ### Security
 
 - **DNS always through VPN.** A new switch on the Split tunnelling page

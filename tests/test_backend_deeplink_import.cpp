@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include <QCoreApplication>
@@ -96,6 +97,10 @@ void TestBackendDeepLinkImport::initTestCase()
     const QString base = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir(base).removeRecursively();
     QDir().mkpath(base);
+    // This suite covers import without subscriptions, as with the setting off: a
+    // link's subscription address is left out. With them on, which is the default,
+    // TestBackendSubscription covers the question before the fetch.
+    QSettings().setValue(QStringLiteral("subscriptions/enabled"), false);
 }
 
 // ---- import from a file ---------------------------------------------------

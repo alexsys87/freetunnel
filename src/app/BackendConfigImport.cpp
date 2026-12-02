@@ -343,7 +343,7 @@ void Backend::askToImport(const freetunnel::PreparedImport &prepared, const QStr
 bool Backend::importDeepLink(const QString &link)
 {
     // A link with a subscription address asks first whether to fetch it, with
-    // experimental/subscriptions on (BackendSubscriptions.cpp).
+    // subscriptions/enabled on (BackendSubscriptions.cpp).
     if (offerSubscriptionLink(link))
         return false;
     QString err;
