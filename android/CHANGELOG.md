@@ -1,6 +1,6 @@
 # Android changes
 
-## Unreleased
+## 1.5.0
 
 - **Subscriptions.** Configs → + → *Subscription…* adds a server from a
   TrustTunnel subscription address, and a `tt://` link or a file that carries
