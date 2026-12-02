@@ -280,6 +280,7 @@
     <string name="subscription_hint">"FreeTunnel asks before it fetches the address. The config it adds updates itself from the subscription, and the address is kept encrypted on this device."</string>
     <string name="subscription_fetch">"Fetch the subscription from %1$s?"</string>
     <string name="subscription_continue">"Continue"</string>
+    <string name="subscription_add">"Add"</string>
     <string name="subscription_fetching">"Fetching the subscription…"</string>
     <string name="subscription_busy">"A subscription is already being fetched"</string>
     <string name="subscription_updates_from">"Updates from %1$s"</string>

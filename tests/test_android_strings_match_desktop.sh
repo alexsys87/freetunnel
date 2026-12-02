@@ -347,6 +347,7 @@ subscription_url
 subscription_hint
 subscription_fetch
 subscription_continue
+subscription_add
 subscription_fetching
 subscription_busy
 subscription_updated

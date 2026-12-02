@@ -278,6 +278,7 @@
     <string name="subscription_hint">"FreeTunnel спросит, прежде чем загружать адрес. Добавленный конфиг будет обновляться из подписки, а адрес хранится на этом устройстве в зашифрованном виде."</string>
     <string name="subscription_fetch">"Загрузить подписку с %1$s?"</string>
     <string name="subscription_continue">"Продолжить"</string>
+    <string name="subscription_add">"Добавить"</string>
     <string name="subscription_fetching">"Загружаем подписку…"</string>
     <string name="subscription_busy">"Подписка уже загружается"</string>
     <string name="subscription_updates_from">"Обновляется с %1$s"</string>

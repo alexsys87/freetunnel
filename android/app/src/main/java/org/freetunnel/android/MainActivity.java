@@ -2059,7 +2059,7 @@ public final class MainActivity extends Activity {
         Button cancel = ui.button(getString(R.string.text_cancel), Ui.Kind.SECONDARY, 88, "subscription:cancel");
         cancel.setOnClickListener(v -> closeOverlay(shown[0])); actions.addView(cancel, lp(-2, 34));
         ui.gapH(actions, 8);
-        Button add = ui.button(getString(R.string.geo_add), Ui.Kind.PRIMARY, 88, "subscription:add");
+        Button add = ui.button(getString(R.string.subscription_add), Ui.Kind.PRIMARY, 88, "subscription:add");
         add.setOnClickListener(v -> {
             String source = address.getText().toString().trim();
             if (source.isEmpty()) return;
