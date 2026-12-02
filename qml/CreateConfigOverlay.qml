@@ -20,6 +20,9 @@ Item {
     readonly property int safeTop: shell.titlebarSafeTop
     readonly property int cardWidth: Math.min(width - 28, 372)
 
+    // A subscription update to the config waits while the editor has it open
+    // (Backend::setConfigOpenInEditor); closing it lets the update through.
+    Component.onDestruction: backend.setConfigOpenInEditor("")
     anchors.fill: parent
     // Dimmed backdrop — the main UI shows through; click to close. It takes hover
     // too: the page under the dim is out of reach, and lit up as if it were not.
@@ -60,6 +63,13 @@ Item {
         // and saving against the old number then writes over whatever is at that
         // position now. See Backend::createConfig().
         property string editPath: ""
+        // The config updates from a subscription: the editor offers a refresh, and
+        // a way to stop the updates.
+        property bool subscriptionLinked: false
+        Connections {
+            target: backend
+            function onConfigsChanged() { cform.subscriptionLinked = backend.hasSubscription(cform.editPath) }
+        }
         readonly property bool editing: shell.editIndex >= 0
         // Join on a separator no field can contain (U+001F): a plain join() lets
         // a boundary-shifting edit (name "ab" + host "c" → name "a" + host "bc")
@@ -70,6 +80,13 @@ Item {
                     skipVerification, antiDpi, splitProfile].join("\u001f")
         }
         function tryClose() { if (snapshot() !== snap) discardConfirm.open(); else close() }
+        // Runs `action` once unsaved edits are given up, or at once with none.
+        function afterDiscard(action) {
+            if (snapshot() !== snap)
+                shell.showConfirm(qsTr("Discard unsaved changes?"), qsTr("Discard"), action)
+            else
+                action()
+        }
         function close() { shell.editIndex = -1; shell.overlay = "" }
         // Prefill from the selected config when editing; snapshot for dirty-check.
         Component.onCompleted: {
@@ -84,6 +101,8 @@ Item {
                     return
                 }
                 cform.editPath = f.path || ""
+                backend.setConfigOpenInEditor(cform.editPath)
+                cform.subscriptionLinked = backend.hasSubscription(cform.editPath)
                 fName.text = f.name || ""; fHost.text = f.hostname || ""
                 fAddr.text = f.addresses || ""; fUser.text = f.username || ""
                 fPass.text = f.password || ""; fDns.text = f.dns || ""
@@ -221,6 +240,40 @@ Item {
                                 Keys.onTabPressed: function(e) { nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
                                 Keys.onBacktabPressed: function(e) { nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true } } }
                         MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: Qt.IBeamCursor } }
+                }
+                // A linked config's server is its subscription's: refresh it now, or
+                // stop the updates and keep the config as it is.
+                Item {
+                    objectName: "subscriptionActions"
+                    width: parent.width; height: visible ? subRefresh.implicitHeight + 4 : 0
+                    visible: cform.editing && cform.subscriptionLinked
+                    Text { id: subRefresh; objectName: "refreshSubscriptionAction"
+                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Refresh subscription"); font.pixelSize: 13
+                        color: subRefreshMa.containsMouse ? theme.text : theme.accent; font.underline: subRefreshMa.containsMouse
+                        MouseArea { id: subRefreshMa; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: cform.afterDiscard(function() {
+                                // The editor lets go of the config first, so the update
+                                // is not held for it, and closes once it is asked for.
+                                backend.setConfigOpenInEditor("")
+                                // What the fetch brings is in the log.
+                                if (backend.refreshSubscription(cform.editPath))
+                                    shell.showToast(qsTr("Checking the subscription for updates…"))
+                                cform.close()
+                            }) } }
+                    Text { objectName: "stopSubscriptionAction"
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Stop updates"); font.pixelSize: 13
+                        color: theme.danger; font.underline: subStopMa.containsMouse
+                        MouseArea { id: subStopMa; anchors.fill: parent; anchors.margins: -5; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: shell.showConfirm(
+                                qsTr("Stop updates from the subscription? The config stays as it is now."),
+                                qsTr("Stop updates"), function() {
+                                    if (backend.detachSubscription(cform.editPath))
+                                        cform.subscriptionLinked = false
+                                }) } }
                 }
                 Dialogs.FileDialog {
                     id: certFileDlg; objectName: "certificateDialog"; title: qsTr("Select a certificate")

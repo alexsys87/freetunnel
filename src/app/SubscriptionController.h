@@ -1,13 +1,13 @@
 // cppcheck-suppress-file missingIncludeSystem
 #pragma once
 
-// The TrustTunnel subscriptions behind the hidden experimental/subscriptions
-// setting: which configs update from one (subscriptions.json, and each address in
+// TrustTunnel subscriptions, with the subscriptions/enabled setting on: which
+// configs update from one (subscriptions.json, and each address in
 // the credential store), the import waiting for the user to agree to a fetch, the
 // fetches in flight, the updates fetched and not applied yet, and when each linked
 // config is refreshed next. Owned by Backend, which decides what a document does
 // to a config and to the tunnel (BackendSubscriptions.cpp). Nothing here writes a
-// config, and none of it is exposed to QML.
+// config; Backend passes the user's part of it on to QML.
 
 #include <QHash>
 #include <QList>

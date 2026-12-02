@@ -381,21 +381,22 @@ public:
     // Ask again, and tell QML if the answer moved. See the definition.
     void recheckCredentialStorage();
 
-    // TrustTunnel subscriptions, with experimental/subscriptions on (BackendSubscriptions.cpp).
-    // None of it is Q_INVOKABLE: the window has no part in it until its screens come.
-    // Answers and status come through subscriptions()'s signals; the question about
-    // what a fetch gave is deepLinkImportConfirmationRequired()'s, with a token for
-    // a link, and the answer confirmDeepLinkImport()'s.
+    // TrustTunnel subscriptions, with subscriptions/enabled on (BackendSubscriptions.cpp).
+    // The window asks before a fetch (subscriptionConsentRequired) and before a
+    // refresh moves a config to another server (subscriptionHostnameChanged); the
+    // question about what a fetch gave is deepLinkImportConfirmationRequired()'s,
+    // with a token for a link, and the answer confirmDeepLinkImport()'s.
     SubscriptionController *subscriptions() const { return m_subscriptions; }
-    bool beginSubscriptionImport(const QString &url); // "Add from subscription URL"; asks first
-    bool fetchSubscriptionForImport(const QString &token); // the user agreed to the fetch
+    Q_INVOKABLE bool hasSubscription(const QString &path) const; // the config updates from one
+    Q_INVOKABLE bool beginSubscriptionImport(const QString &url); // "Add from subscription URL"; asks first
+    Q_INVOKABLE bool fetchSubscriptionForImport(const QString &token); // the user agreed to the fetch
     bool confirmSubscriptionImport(const QString &token, bool replaceExisting, bool useLinkFallback);
-    void cancelSubscriptionImport(const QString &token);
-    bool refreshSubscription(const QString &path);
-    bool detachSubscription(const QString &path);
-    bool answerHostnameChange(const QString &path, bool accept);
+    Q_INVOKABLE void cancelSubscriptionImport(const QString &token);
+    Q_INVOKABLE bool refreshSubscription(const QString &path);
+    Q_INVOKABLE bool detachSubscription(const QString &path);
+    Q_INVOKABLE bool answerHostnameChange(const QString &path, bool accept);
     // The config the editor has open, or empty once it closes: an update to it waits.
-    void setConfigOpenInEditor(const QString &path);
+    Q_INVOKABLE void setConfigOpenInEditor(const QString &path);
 
 signals:
     void stateChanged();
@@ -418,6 +419,12 @@ signals:
                                             const QString &existingName);
     // A link asked to turn the VPN off; the UI asks, and disconnects on a yes.
     void deepLinkDisconnectConfirmationRequired();
+    // A subscription URL is about to be fetched: the window asks first, then
+    // calls fetchSubscriptionForImport() or cancelSubscriptionImport() with the token.
+    // details: origin, and what else SubscriptionController::open() was given.
+    void subscriptionConsentRequired(const QString &token, const QVariantMap &details);
+    // A refresh would move a linked config to another server: answerHostnameChange().
+    void subscriptionHostnameChanged(const QString &path, const QString &oldHostname, const QString &newHostname);
     void configImported(const QString &name); // a config was added via file/clipboard/deep-link
     void aboutToShutdown();
     // The single-instance name was given up to a new build that started

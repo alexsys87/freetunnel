@@ -3,7 +3,7 @@
 
 // Fetching a TrustTunnel subscription document (endpoint 1.3.0 and later) over
 // HTTPS, and what a failed fetch means for the next one. The app's fetches are
-// SubscriptionController's, behind the hidden experimental/subscriptions setting.
+// SubscriptionController's, with the subscriptions/enabled setting on.
 
 #include <QByteArray>
 #include <QList>

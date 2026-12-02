@@ -333,6 +333,32 @@ public:
     int createConfigCalls = 0;
     QVariantMap lastCreateConfig;
     Q_INVOKABLE QVariantMap configFields(int index) const;
+    // Subscriptions: which config paths update from one, and what the window asked for.
+    QStringList subscriptionPaths;
+    QStringList begunSubscriptions;
+    QStringList fetchedSubscriptions;
+    QStringList canceledSubscriptions;
+    QStringList refreshedSubscriptions;
+    QStringList detachedSubscriptions;
+    QList<QPair<QString, bool>> hostnameAnswers;
+    QString configOpenInEditor;
+    Q_INVOKABLE bool hasSubscription(const QString &path) const { return subscriptionPaths.contains(path); }
+    Q_INVOKABLE bool beginSubscriptionImport(const QString &url) { begunSubscriptions.append(url); return true; }
+    Q_INVOKABLE bool fetchSubscriptionForImport(const QString &token) { fetchedSubscriptions.append(token); return true; }
+    Q_INVOKABLE void cancelSubscriptionImport(const QString &token) { canceledSubscriptions.append(token); }
+    Q_INVOKABLE bool refreshSubscription(const QString &path) { refreshedSubscriptions.append(path); return true; }
+    Q_INVOKABLE bool detachSubscription(const QString &path)
+    {
+        detachedSubscriptions.append(path);
+        subscriptionPaths.removeAll(path);
+        return true;
+    }
+    Q_INVOKABLE bool answerHostnameChange(const QString &path, bool accept)
+    {
+        hostnameAnswers.append({path, accept});
+        return true;
+    }
+    Q_INVOKABLE void setConfigOpenInEditor(const QString &path) { configOpenInEditor = path; }
     // Set, the editor is told the config's password could not be read (see Backend::configFields).
     QString configSecretError;
     // Set, the link and the export fail as the real ones do: with nothing to show for
@@ -494,6 +520,8 @@ signals:
     void deepLinkImportConfirmationRequired(const QString &message, const QString &link,
                                             const QString &existingName);
     void deepLinkDisconnectConfirmationRequired();
+    void subscriptionConsentRequired(const QString &token, const QVariantMap &details);
+    void subscriptionHostnameChanged(const QString &path, const QString &oldHostname, const QString &newHostname);
     void configImported(const QString &name); // a config was added via file/clipboard/deep-link
     void aboutToShutdown();
     void instanceNameHandedOver();

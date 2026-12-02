@@ -1,5 +1,5 @@
 // cppcheck-suppress-file missingIncludeSystem
-// TrustTunnel subscriptions in Backend, behind experimental/subscriptions: the
+// TrustTunnel subscriptions in Backend, with subscriptions/enabled on: the
 // consent before any fetch, linking a config, what a refresh does to it, and the
 // link kept through what happens to the config. Fetches go to a stand-in
 // (fake_subscription_fetcher.h) but for one, which goes to a TLS server of the
@@ -167,7 +167,7 @@ private slots:
     void cleanupTestCase();
 
     // The setting, and adding a config from a subscription.
-    void theSettingIsOffByDefault();
+    void theSettingIsOnByDefault();
     void withTheSettingOffALinkIsTakenAsBefore();
     void aSubscriptionLinkAsksBeforeAnyFetch();
     void theConsentFetchesOnceAndAsksAboutTheFetchedServer();
@@ -258,14 +258,21 @@ void TestBackendSubscription::cleanupTestCase()
 
 // ---- the setting, and adding a config ----------------------------------------
 
-void TestBackendSubscription::theSettingIsOffByDefault()
+void TestBackendSubscription::theSettingIsOnByDefault()
 {
     QSettings().clear();
-    QVERIFY(!AppSettings().subscriptions_enabled);
-    QVERIFY(!loadAppSettings().subscriptions_enabled);
-    // And it is the hidden key, which nothing in the window writes.
-    QSettings().setValue(QStringLiteral("experimental/subscriptions"), true);
+    QVERIFY(AppSettings().subscriptions_enabled);
     QVERIFY(loadAppSettings().subscriptions_enabled);
+    // The old hidden key was written as false by every save, so it does not turn
+    // them off; a saved choice under the new key does, and a save drops the old one.
+    QSettings().setValue(QStringLiteral("experimental/subscriptions"), false);
+    QVERIFY(loadAppSettings().subscriptions_enabled);
+    QSettings().setValue(QStringLiteral("subscriptions/enabled"), false);
+    QVERIFY(!loadAppSettings().subscriptions_enabled);
+    saveAppSettings(loadAppSettings());
+    QVERIFY(!QSettings().contains(QStringLiteral("experimental/subscriptions")));
+    QVERIFY(!loadAppSettings().subscriptions_enabled);
+    QSettings().clear();
 }
 
 // Off, a subscription link is what it was in 1.2.4: refused when it has no
