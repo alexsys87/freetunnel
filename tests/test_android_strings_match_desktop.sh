@@ -194,6 +194,17 @@ cat > "$TMP/table.jsonl" <<'TABLE'
 ["subscription_newer_format", "SubscriptionFetcher", "Update FreeTunnel to read this subscription"]
 ["subscription_newer_core", "SubscriptionFetcher", "This subscription sends a client random auth key, which FreeTunnel can't take from a subscription yet"]
 ["subscription_auth_key_refused", "ConfigImport", "This server's subscription can't carry its client random auth key yet. Ask your provider for a regular link."]
+["subscription_menu", "ConfigsPage", "Subscription…"]
+["subscription_title", "SubscriptionOverlay", "Add a subscription"]
+["subscription_url", "SubscriptionOverlay", "HTTPS subscription URL"]
+["subscription_add", "SubscriptionOverlay", "Add"]
+["subscription_fetch", "Main", "Fetch the subscription from %1?"]
+["subscription_continue", "Main", "Continue"]
+["subscription_host_changed", "Main", "The subscription moves this config from %1 to %2. Apply?"]
+["subscription_apply", "Main", "Apply"]
+["subscription_refresh", "CreateConfigOverlay", "Refresh subscription"]
+["subscription_stop", "CreateConfigOverlay", "Stop updates"]
+["subscription_stop_question", "CreateConfigOverlay", "Stop updates from the subscription? The config stays as it is now."]
 TABLE
 
 # Every other string, in groups that each say why the desktop has no such text.
@@ -340,24 +351,13 @@ lockdown_hint
 lockdown_open
 lockdown_no_settings
 
-## Subscriptions: the desktop's screens for them (alexsys87/freetunnel#56) are not on main yet; its failure texts are in the table
-subscription_menu
-subscription_title
-subscription_url
+## Subscriptions: what Android words its own way (the hint names its encrypted store, a fetch's progress and outcome are toasts the desktop logs)
 subscription_hint
-subscription_fetch
-subscription_continue
-subscription_add
 subscription_fetching
 subscription_busy
 subscription_updated
 subscription_up_to_date
-subscription_host_changed
-subscription_apply
 subscription_review
-subscription_refresh
-subscription_stop
-subscription_stop_question
 ONLY
 
 cat > "$TMP/check.py" <<'PY'
