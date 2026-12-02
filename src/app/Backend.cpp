@@ -28,7 +28,7 @@ Backend::Backend(QObject *parent) : QObject(parent) {
     reloadConfigs();
     freetunnel::sweepStoredSubscriptionAddresses(m_paths);
     // Its own clean-up, of the links to subscriptions whose config is gone, and
-    // with experimental/subscriptions on, its refreshes (BackendSubscriptions.cpp).
+    // with subscriptions/enabled on, its refreshes (BackendSubscriptions.cpp).
     startSubscriptions();
     if (!m_settings.last_config_path.isEmpty() && m_paths.contains(m_settings.last_config_path)) {
         m_activePath = m_settings.last_config_path;

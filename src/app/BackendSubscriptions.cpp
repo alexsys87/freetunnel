@@ -1,6 +1,6 @@
 // cppcheck-suppress-file missingIncludeSystem
-// TrustTunnel subscriptions in Backend, behind the hidden experimental/subscriptions
-// setting: adding a config from one, with the user's consent before anything is
+// TrustTunnel subscriptions in Backend, with the subscriptions/enabled setting on
+// (the default): adding a config from one, with the user's consent before anything is
 // fetched; refreshing it; and keeping the link through the config's renames,
 // replacements and removal. SubscriptionController keeps the records, the
 // fetches and when each is due; what a document does to a config and to the
@@ -105,6 +105,11 @@ void Backend::startSubscriptions()
         if (automaticRefreshAllowed(path))
             startSubscriptionRefresh(path, false);
     });
+    // The window's part: the question before a fetch, the one before a refresh moves
+    // a config to another server, and the editor's "updates from a subscription".
+    connect(m_subscriptions, &SubscriptionController::consentRequired, this, &Backend::subscriptionConsentRequired);
+    connect(m_subscriptions, &SubscriptionController::hostnameChangeHeld, this, &Backend::subscriptionHostnameChanged);
+    connect(m_subscriptions, &SubscriptionController::statusChanged, this, [this] { emit configsChanged(); });
     m_subscriptions->start(m_paths, m_settings.subscriptions_enabled);
 }
 
@@ -551,4 +556,9 @@ void Backend::logSubscription(const QString &path, const QString &line, const QS
 {
     const std::optional<freetunnel::SubscriptionRecord> record = m_subscriptions->record(path);
     appendLog(QStringLiteral("INFO"), line.arg(record ? record->origin : QString(), nameForPath(path), detail));
+}
+
+bool Backend::hasSubscription(const QString &path) const
+{
+    return m_subscriptions && !path.isEmpty() && m_subscriptions->isLinked(path);
 }

@@ -631,6 +631,10 @@
         <source>connecting…</source>
         <translation>подключение…</translation>
     </message>
+    <message>
+        <source>Subscription…</source>
+        <translation>Подписка…</translation>
+    </message>
 </context>
 <context>
     <name>ConfirmDialog</name>
@@ -744,6 +748,22 @@
     <message>
         <source>Default</source>
         <translation>По умолчанию</translation>
+    </message>
+    <message>
+        <source>Refresh subscription</source>
+        <translation>Обновить подписку</translation>
+    </message>
+    <message>
+        <source>Checking the subscription for updates…</source>
+        <translation>Проверяем обновления подписки…</translation>
+    </message>
+    <message>
+        <source>Stop updates</source>
+        <translation>Остановить обновления</translation>
+    </message>
+    <message>
+        <source>Stop updates from the subscription? The config stays as it is now.</source>
+        <translation>Остановить обновления из подписки? Конфиг останется таким, как сейчас.</translation>
     </message>
 </context>
 <context>
@@ -919,6 +939,26 @@
     <message>
         <source>A link from another app asks to turn off the VPN. Disconnect?</source>
         <translation>Ссылка из другого приложения просит выключить VPN. Отключить?</translation>
+    </message>
+    <message>
+        <source>Fetch the subscription from %1?</source>
+        <translation>Загрузить подписку с %1?</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Продолжить</translation>
+    </message>
+    <message>
+        <source>The subscription moves this config from %1 to %2. Apply?</source>
+        <translation>Подписка переносит этот конфиг с %1 на %2. Применить?</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Применить</translation>
+    </message>
+    <message>
+        <source>Keep current</source>
+        <translation>Оставить текущий</translation>
     </message>
 </context>
 <context>
@@ -1429,6 +1469,29 @@
     <message>
         <source>This subscription sends a client random auth key, which FreeTunnel can&apos;t take from a subscription yet</source>
         <translation>Эта подписка передаёт ключ client random, который FreeTunnel пока не умеет брать из подписки</translation>
+    </message>
+</context>
+<context>
+    <name>SubscriptionOverlay</name>
+    <message>
+        <source>Add a subscription</source>
+        <translation>Добавить подписку</translation>
+    </message>
+    <message>
+        <source>HTTPS subscription URL</source>
+        <translation>HTTPS-адрес подписки</translation>
+    </message>
+    <message>
+        <source>FreeTunnel asks before it fetches the address. The config it adds updates itself from the subscription, and the address is kept in the system&apos;s credential store.</source>
+        <translation>FreeTunnel спросит, прежде чем загружать адрес. Добавленный конфиг будет обновляться из подписки, а адрес хранится в системном хранилище паролей.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
     </message>
 </context>
 <context>

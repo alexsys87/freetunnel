@@ -307,7 +307,7 @@ Item {
         // sizes itself the same way.
         width: Math.min(cfgRoot.width - 16,
                         Math.max(140, Math.ceil(Math.max(mrPaste.labelWidth, mrFile.labelWidth,
-                                                         mrCreate.labelWidth)) + 40))
+                                                         mrSubscription.labelWidth, mrCreate.labelWidth)) + 40))
         height: menuCol.height + 12; radius: 10; color: theme.bg
         border.color: theme.border; border.width: 1
         PopupShadow { radius: parent.radius; strength: theme.dark ? 0.5 : 0.2 }
@@ -330,6 +330,8 @@ Item {
                 onTriggered: { importMenu.open = false; backend.importFromClipboard() } }
             MenuRow { id: mrFile; text: qsTr("From file…")
                 onTriggered: { importMenu.open = false; fileDlg.open() } }
+            MenuRow { id: mrSubscription; objectName: "addSubscription"; text: qsTr("Subscription…")
+                onTriggered: { importMenu.open = false; shell.overlay = "subscription" } }
             Item { width: parent.width; height: 11
                 Rectangle { anchors.centerIn: parent; width: parent.width - 16; height: 1; color: theme.border } }
             MenuRow { id: mrCreate; text: qsTr("Create new…")
