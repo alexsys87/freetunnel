@@ -16,10 +16,17 @@ its own signing key, so the two projects' releases do not update each other.
 - Confirmed import of TOML, `tt://` and TrustTunnel QR-page links. Import only
   adds a profile; it never starts VPN or replaces another profile implicitly.
   Links of format versions 0 to 2 are read; TrustTunnel 1.3 writes version 2.
-  Subscriptions are not followed yet: a link or file with only a subscription
-  is refused, and from other links and files only the server's own settings
-  are imported. The subscription address is not kept; the rest of a file is
-  kept as written. The rules for each version 2 field are the desktop's, in
+  **Subscriptions** are followed, as on the desktop: a link or file with a
+  subscription address, or one typed under Configs → + → *Subscription…*,
+  first asks whether to fetch it, then asks about the server it gives as any
+  import does. The address, which holds the VPN credentials, is kept only in
+  the encrypted config store, never in the config's TOML. The config refreshes
+  itself once a day while the app is open (never one with a custom SNI), and the
+  editor has *Refresh subscription* and *Stop updates*. A refresh that moves the
+  config to another server asks first. A fetch to the config's own server trusts
+  only the config's certificate and connects to its first address. A client
+  random auth key beside a subscription is refused, as on the desktop. The rest
+  of a file is kept as written. The rules for each version 2 field are the desktop's, in
   [DEEP_LINK.md](../DEEP_LINK.md), but for the TLS profile, which the desktop
   leaves out. A **client random auth key** (tag `0x0F`, or
   `client_random_auth_key` in TOML) is kept, and the core derives the TLS

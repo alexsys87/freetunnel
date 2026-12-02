@@ -97,7 +97,30 @@ final class DeepLinkImport {
                 || s.startsWith("https://www.trusttunnel.org/qr.html");
     }
 
+    /**
+     * The subscription address a link carries, with the server the same link names: what a fetch of it trusts
+     * (SubscriptionData.requestFor). Null when the link has no address. The certificate is as a link keeps it, only
+     * certificates and as PEM, so a link whose certificate holds no certificate pins nothing. A client random auth key
+     * beside the address is refused, as the desktop refuses it (subscriptionAuthKeyRefusal): a subscription's document
+     * has no field for one, so the config it makes could not carry the key.
+     */
+    static SubscriptionData.Offer subscription(String link) throws ParseException {
+        Fields fields = decode(payloadBytes(link));
+        if (fields.subscriptionUrl == null) return null;
+        if (!fields.authKey.isEmpty()) throw new ParseException(R.string.subscription_auth_key_refused);
+        Certificates.Kept certificate = Certificates.fromDer(fields.certificate);
+        return new SubscriptionData.Offer(fields.subscriptionUrl, new SubscriptionData.Trust(
+                fields.hostname == null ? "" : clean(fields.hostname).trim(), String.join(", ", fields.addresses),
+                certificate == null ? "" : certificate.pem));
+    }
+
     static Imported parse(String link) throws ParseException {
+        Fields fields = decode(payloadBytes(link));
+        return finish(fields, fields.subscriptionUrl != null, true);
+    }
+
+    // A link's payload as bytes, checked as every reading of a link checks it: its alphabet, its size, its version.
+    private static byte[] payloadBytes(String link) throws ParseException {
         String payload = extractPayload(link);
         if (payload.isEmpty() || !payload.matches("[A-Za-z0-9_-]+={0,2}"))
             throw new ParseException(R.string.text_invalid_trusttunnel_link);
@@ -108,8 +131,7 @@ final class DeepLinkImport {
             throw new ParseException(R.string.text_unsupported_link_size);
 
         if (declaredVersion(bytes) > MAX_READ_VERSION) throw new ParseException(R.string.text_unsupported_link_version);
-        Fields fields = decode(bytes);
-        return finish(fields, fields.subscriptionUrl != null, true);
+        return bytes;
     }
 
     /**
@@ -225,15 +247,23 @@ final class DeepLinkImport {
     }
 
     private static boolean isValidSubscriptionUrl(String url) {
-        if (!url.startsWith("https://")) return false;
+        return url.startsWith("https://") && isSubscriptionText(url);
+    }
+
+    // What the desktop's parseSubscriptionUrl takes of an address before it parses
+    // it (kMaxSubscriptionUrlBytes of UTF-8, valid UTF-16, isWireText), shared with
+    // SubscriptionData.address so a link and a typed address are held to one rule.
+    static boolean isSubscriptionText(String url) {
         if (url.getBytes(StandardCharsets.UTF_8).length > MAX_SUBSCRIPTION_URL_BYTES) return false;
         // Control characters include tab and line breaks; space characters include
         // no-break and other Unicode spaces. Together they cover all whitespace.
         // Format characters are invisible ones such as U+200B and U+202E. By code
-        // point, so one outside the BMP is not let through as two surrogates.
+        // point, so one outside the BMP is not let through as two surrogates. A
+        // surrogate left alone is no text (getBytes would turn it into "?").
         for (int i = 0; i < url.length(); ) {
             int c = url.codePointAt(i);
-            if (Character.isISOControl(c) || Character.isSpaceChar(c) || Character.getType(c) == Character.FORMAT)
+            int type = Character.getType(c);
+            if (Character.isISOControl(c) || Character.isSpaceChar(c) || type == Character.FORMAT || type == Character.SURROGATE)
                 return false;
             i += Character.charCount(c);
         }

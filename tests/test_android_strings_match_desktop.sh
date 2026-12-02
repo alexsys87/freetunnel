@@ -183,6 +183,17 @@ cat > "$TMP/table.jsonl" <<'TABLE'
 ["geo_updating", "Backend", "updating…"]
 ["geo_update_failed", "Backend", "the last update failed, see the log"]
 ["geo_bad_source", "Backend", "Not a list address: %1. Use an https address of a text list, or of a .dat file with its category after #, as in …/geoip.dat#ru-blocked."]
+["subscription_updates_from", "Backend", "Updates from %1"]
+["subscription_bad_address", "SubscriptionFetcher", "The subscription address is not valid"]
+["subscription_bad_pin", "SubscriptionFetcher", "The config's certificate can't be read; ask your provider for a new link"]
+["subscription_offline", "SubscriptionFetcher", "Couldn't update (offline?)"]
+["subscription_untrusted", "SubscriptionFetcher", "Certificate not trusted; ask your provider for a new link"]
+["subscription_denied", "SubscriptionFetcher", "Access denied; import a new link from your provider"]
+["subscription_no_updates", "SubscriptionFetcher", "This server doesn't offer updates now"]
+["subscription_invalid", "SubscriptionFetcher", "The server sent an invalid update"]
+["subscription_newer_format", "SubscriptionFetcher", "Update FreeTunnel to read this subscription"]
+["subscription_newer_core", "SubscriptionFetcher", "This subscription sends a client random auth key, which FreeTunnel can't take from a subscription yet"]
+["subscription_auth_key_refused", "ConfigImport", "This server's subscription can't carry its client random auth key yet. Ask your provider for a regular link."]
 TABLE
 
 # Every other string, in groups that each say why the desktop has no such text.
@@ -328,6 +339,24 @@ vpn_only_connect
 lockdown_hint
 lockdown_open
 lockdown_no_settings
+
+## Subscriptions: the desktop's screens for them (alexsys87/freetunnel#56) are not on main yet; its failure texts are in the table
+subscription_menu
+subscription_title
+subscription_url
+subscription_hint
+subscription_fetch
+subscription_continue
+subscription_fetching
+subscription_busy
+subscription_updated
+subscription_up_to_date
+subscription_host_changed
+subscription_apply
+subscription_review
+subscription_refresh
+subscription_stop
+subscription_stop_question
 ONLY
 
 cat > "$TMP/check.py" <<'PY'

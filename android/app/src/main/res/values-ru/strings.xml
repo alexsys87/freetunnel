@@ -271,4 +271,32 @@
     <string name="vpn_only_clear_question">"Убрать все приложения, работающие только через VPN?"</string>
     <string name="vpn_only_locked">"VPN выключен: приложения только через VPN (%1$d) без интернета, пока он не включится"</string>
     <string name="vpn_only_connect">"Подключить"</string>
+    <!-- Subscriptions: adding a config from one, and its refreshes (SubscriptionData, MainActivity). -->
+    <string name="subscription_menu">"Подписка…"</string>
+    <string name="subscription_title">"Добавить подписку"</string>
+    <string name="subscription_url">"HTTPS-адрес подписки"</string>
+    <string name="subscription_hint">"FreeTunnel спросит, прежде чем загружать адрес. Добавленный конфиг будет обновляться из подписки, а адрес хранится на этом устройстве в зашифрованном виде."</string>
+    <string name="subscription_fetch">"Загрузить подписку с %1$s?"</string>
+    <string name="subscription_continue">"Продолжить"</string>
+    <string name="subscription_fetching">"Загружаем подписку…"</string>
+    <string name="subscription_busy">"Подписка уже загружается"</string>
+    <string name="subscription_updates_from">"Обновляется с %1$s"</string>
+    <string name="subscription_updated">"«%1$s» обновлён из подписки"</string>
+    <string name="subscription_up_to_date">"В подписке нет изменений"</string>
+    <string name="subscription_host_changed">"Подписка переносит этот конфиг с %1$s на %2$s. Применить?"</string>
+    <string name="subscription_apply">"Применить"</string>
+    <string name="subscription_review">"Подписка переносит «%1$s» на другой сервер. Обновите её в редакторе, чтобы проверить."</string>
+    <string name="subscription_refresh">"Обновить подписку"</string>
+    <string name="subscription_stop">"Остановить обновления"</string>
+    <string name="subscription_stop_question">"Остановить обновления из подписки? Конфиг останется таким, как сейчас."</string>
+    <string name="subscription_bad_address">"Адрес подписки некорректен"</string>
+    <string name="subscription_bad_pin">"Не удаётся прочитать сертификат конфига; попросите у провайдера новую ссылку"</string>
+    <string name="subscription_offline">"Не удалось обновить (нет сети?)"</string>
+    <string name="subscription_untrusted">"Сертификату нет доверия; попросите у провайдера новую ссылку"</string>
+    <string name="subscription_denied">"Доступ запрещён; импортируйте новую ссылку от провайдера"</string>
+    <string name="subscription_no_updates">"Этот сервер сейчас не предлагает обновлений"</string>
+    <string name="subscription_invalid">"Сервер прислал некорректное обновление"</string>
+    <string name="subscription_newer_format">"Обновите FreeTunnel, чтобы прочитать эту подписку"</string>
+    <string name="subscription_newer_core">"Эта подписка передаёт ключ client random, который FreeTunnel пока не умеет брать из подписки"</string>
+    <string name="subscription_auth_key_refused">"Подписка этого сервера пока не может передать его ключ client random. Попросите у провайдера обычную ссылку."</string>
 </resources>
