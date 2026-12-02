@@ -231,6 +231,10 @@ public final class MainActivity extends Activity {
     private static final class Config {
         String name;
         String toml;
+        // The subscription the config updates from: its address, which holds the VPN credentials and is kept only in the
+        // encrypted ConfigStore, never in the TOML; and when it last updated the config. Null and 0 for none.
+        String subscription;
+        long subscriptionUpdated;
         // The split profile this config uses, as it is named there: Default unless the config was given another in
         // the editor. A name that is no longer a profile counts as Default (SplitProfiles.effective).
         String profile;
@@ -317,10 +321,12 @@ public final class MainActivity extends Activity {
         if (page <= 1) render();
         else if (page == 3) refreshUpdateControls();
         else if (page == 4) { refreshLog(false); scheduleLogTick(); }
+        host.removeCallbacks(subscriptionTicker); host.post(subscriptionTicker);
     }
 
     @Override protected void onPause() {
         resumed = false;
+        host.removeCallbacks(subscriptionTicker);
         FreeTunnelVpnService.setAppVisible(false);
         host.removeCallbacks(homeTicker);
         host.removeCallbacks(logTicker);
@@ -2008,9 +2014,139 @@ public final class MainActivity extends Activity {
         items.add(new MenuEntry(getString(R.string.text_paste_from_clipboard), "add:paste", this::pasteFromClipboard));
         items.add(new MenuEntry(getString(R.string.add_from_file), "add:file", this::pickFile));
         items.add(MenuEntry.SEPARATOR);
+        items.add(new MenuEntry(getString(R.string.subscription_menu), "add:subscription", this::subscriptionForm));
         items.add(new MenuEntry(getString(R.string.add_create_new), "add:create", () -> editConfig(-1)));
         showMenu("addmenu", "configs:add", items, this::refreshConfigsHint);
         refreshConfigsHint();
+    }
+
+    // ---- Subscriptions, as the desktop follows them (BackendSubscriptions.cpp) ----
+    // One fetch at a time. A config is refreshed by itself once a day, an hour after a failed try at the soonest, while
+    // the app is on the screen, nothing is asked of the user and the VPN is not being built; never one with a custom SNI,
+    // whose fetch would have to send the server's real name in the clear.
+    private boolean subscriptionLoading;
+    private final java.util.Map<Config, Long> subscriptionAttempts = new java.util.HashMap<>();
+    private static final long SUBSCRIPTION_REFRESH_MS = 86400000L, SUBSCRIPTION_RETRY_MS = 3600000L;
+    private final Runnable subscriptionTicker = new Runnable() {
+        @Override public void run() {
+            if (!resumed || isDestroyed()) return;
+            if (topModalOverlay() == null && !subscriptionLoading && !stopping && vpnState != 1) {
+                long now = System.currentTimeMillis();
+                for (Config config : new ArrayList<>(configs)) {
+                    if (config.subscription == null || now - config.subscriptionUpdated < SUBSCRIPTION_REFRESH_MS
+                            || now - subscriptionAttempts.getOrDefault(config, 0L) < SUBSCRIPTION_RETRY_MS
+                            || !ConfigForm.read(config.toml).customSni.trim().isEmpty()) continue;
+                    refreshSubscription(config, false);
+                    break;
+                }
+            }
+            host.postDelayed(this, 60000);
+        }
+    };
+    // The desktop's SubscriptionOverlay: the address alone. The window is kept out of screenshots while it is up, as
+    // the address holds the VPN credentials.
+    private void subscriptionForm() {
+        final Overlay[] shown = new Overlay[1];
+        LinearLayout form = column(); form.setPadding(dp(18), dp(16), dp(18), dp(16));
+        form.addView(ui.sectionLabel(getString(R.string.subscription_title)), lp(-1, -2)); gap(form, 12);
+        EditText address = ui.lineEdit();
+        address.setHint("https://");
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        form.addView(ui.field(getString(R.string.subscription_url), address, "subscription:url"), lp(-1, -2)); gap(form, 8);
+        form.addView(ui.paragraph(getString(R.string.subscription_hint), 12, t().textFaint, 0), lp(-1, -2)); gap(form, 16);
+        LinearLayout actions = row(); actions.setGravity(Gravity.END);
+        Button cancel = ui.button(getString(R.string.text_cancel), Ui.Kind.SECONDARY, 88, "subscription:cancel");
+        cancel.setOnClickListener(v -> closeOverlay(shown[0])); actions.addView(cancel, lp(-2, 34));
+        ui.gapH(actions, 8);
+        Button add = ui.button(getString(R.string.subscription_add), Ui.Kind.PRIMARY, 88, "subscription:add");
+        add.setOnClickListener(v -> {
+            String source = address.getText().toString().trim();
+            if (source.isEmpty()) return;
+            try { SubscriptionData.address(source); }
+            catch (SubscriptionData.FetchException error) { toast(getString(error.failure.message)); return; }
+            closeOverlay(shown[0]);
+            beginSubscription(source, SubscriptionData.Trust.NONE, null, null);
+        });
+        actions.addView(add, lp(-2, 34)); form.addView(actions, lp(-1, -2));
+        // showOverlay returns the card that is up, and drops this onClose, when there is one: only a new card holds the flag.
+        boolean opening = overlay("subscription") == null;
+        if (opening) secureWindowAcquire();
+        shown[0] = showOverlay("subscription", OverlayLayer.Kind.CARD, form, null, opening ? this::secureWindowRelease : null);
+    }
+    // Step one, with nothing fetched: whoever chose the address would learn when and from where it was opened, so the
+    // user is asked first, by its host alone. The server it gives is then asked about as any import's is.
+    private void beginSubscription(String source, SubscriptionData.Trust trust, String origin, Answered done) {
+        if (subscriptionLoading) { toast(getString(R.string.subscription_busy)); answered(done, true); return; }
+        final String where;
+        try { where = SubscriptionData.origin(source); }
+        catch (SubscriptionData.FetchException error) { toast(getString(error.failure.message)); answered(done, true); return; }
+        showConfirm(getString(R.string.subscription_fetch, ShownText.of(where)), getString(R.string.subscription_continue), null, () -> {
+            subscriptionLoading = true;
+            toast(getString(R.string.subscription_fetching));
+            ioWorker.execute(() -> {
+                SubscriptionData.Document document = null;
+                SubscriptionData.Failure failure = null;
+                try { document = SubscriptionData.load(SubscriptionData.requestFor(source, trust), null); }
+                catch (SubscriptionData.FetchException e) { failure = e.failure; }
+                final SubscriptionData.Document ready = document;
+                final SubscriptionData.Failure failed = failure;
+                runOnUiThread(() -> {
+                    subscriptionLoading = false;
+                    if (isDestroyed()) return;
+                    if (ready == null) { toast(getString(failed.message)); answered(done, true); return; }
+                    validateAsync(ready.toml, SplitProfiles.DEFAULT, false, false,
+                            checked -> showImportConfirmation(ready.name, false, checked, origin, true, done, source),
+                            () -> answered(done, true));
+                });
+            });
+        }, null, () -> answered(done, false));
+    }
+    // A linked config's refresh, pinned to its own certificate when the subscription is its server's, as the desktop's is.
+    // What changed is written as the editor writes a config; a refresh that moves the config to another server asks first
+    // when the user asked for it, and waits for them otherwise. A config changed or unlinked meanwhile is left alone.
+    private void refreshSubscription(Config config, boolean manual) {
+        if (subscriptionLoading) { if (manual) toast(getString(R.string.subscription_busy)); return; }
+        if (config.subscription == null || !configs.contains(config)) return;
+        subscriptionLoading = true;
+        subscriptionAttempts.put(config, System.currentTimeMillis());
+        final String before = config.toml, source = config.subscription;
+        if (manual) toast(getString(R.string.subscription_fetching));
+        ioWorker.execute(() -> {
+            SubscriptionData.Document document = null;
+            SubscriptionData.Failure failure = null;
+            try { document = SubscriptionData.load(SubscriptionData.requestFor(source, SubscriptionData.Trust.ofConfig(before)), before); }
+            catch (SubscriptionData.FetchException e) { failure = e.failure; }
+            final SubscriptionData.Document ready = document;
+            final SubscriptionData.Failure failed = failure;
+            runOnUiThread(() -> {
+                subscriptionLoading = false;
+                if (isDestroyed() || !configs.contains(config) || !before.equals(config.toml) || !source.equals(config.subscription)) return;
+                if (ready == null) { if (manual) toast(getString(failed.message)); return; }
+                if (ready.toml.equals(before)) {
+                    config.subscriptionUpdated = System.currentTimeMillis();
+                    saveConfigs();
+                    if (manual) toast(getString(R.string.subscription_up_to_date));
+                    return;
+                }
+                if (!manual && topModalOverlay() != null) return;
+                String oldHost = ConfigForm.read(before).hostname, nextHost = ConfigForm.read(ready.toml).hostname;
+                Runnable apply = () -> validateAsync(ready.toml, config.profile, false, false, checked -> {
+                    if (!configs.contains(config) || !before.equals(config.toml) || !source.equals(config.subscription)) return;
+                    long oldUpdated = config.subscriptionUpdated;
+                    config.toml = checked.getToml(); config.subscriptionUpdated = System.currentTimeMillis();
+                    if (!saveConfigs()) { config.toml = before; config.subscriptionUpdated = oldUpdated; return; }
+                    if (configs.indexOf(config) == activeIndex) applyCurrentRules();
+                    render();
+                    toast(getString(R.string.subscription_updated, ShownText.of(config.name)));
+                }, () -> { });
+                if (!SubscriptionData.hostKey(oldHost).equals(SubscriptionData.hostKey(nextHost))) {
+                    if (manual) showConfirm(getString(R.string.subscription_host_changed, ShownText.of(oldHost), ShownText.of(nextHost)),
+                            getString(R.string.subscription_apply), apply);
+                    else toast(getString(R.string.subscription_review, ShownText.of(config.name)));
+                } else apply.run();
+            });
+        });
     }
     // The empty page's "Add a config" is hidden while its menu is open.
     private void refreshConfigsHint() {
@@ -2048,6 +2184,11 @@ public final class MainActivity extends Activity {
     private static void answered(Answered done, boolean refused) { if (done != null) done.answered(refused); }
 
     private void importText(String fallbackName, String text, String origin, Answered done) {
+        // A link or a file with a subscription address asks first whether to fetch it, as on the desktop.
+        try {
+            SubscriptionData.Offer offer = SubscriptionData.offer(text);
+            if (offer != null) { beginSubscription(offer.url, offer.trust, origin, done); return; }
+        } catch (DeepLinkImport.ParseException e) { refuseImport(e.messageResource); answered(done, true); return; }
         if (DeepLinkImport.looksLikeLink(text)) importDeepLink(text, origin, done);
         else importToml(fallbackName, text, origin, done);
     }
@@ -2288,6 +2429,11 @@ public final class MainActivity extends Activity {
     }
     private void showImportConfirmation(String name, boolean namedAfterFile, RoutingConfig.Import checked, String origin, boolean link,
                                         Answered done) {
+        showImportConfirmation(name, namedAfterFile, checked, origin, link, done, null);
+    }
+    // subscription is the address the config is to update from, null for none: the question then says so.
+    private void showImportConfirmation(String name, boolean namedAfterFile, RoutingConfig.Import checked, String origin, boolean link,
+                                        Answered done, String subscription) {
         String source = checked.getToml();
         org.tomlj.TomlTable parsed = RoutingConfig.validate(source);
         Config clash = null;
@@ -2312,21 +2458,29 @@ public final class MainActivity extends Activity {
             message.append('\n').append(getString(link ? R.string.import_skips_link : R.string.import_skips_file));
         String notes = importNotes(checked);
         if (!notes.isEmpty()) message.append('\n').append(notes);
+        if (subscription != null) {
+            try { message.append('\n').append(getString(R.string.subscription_updates_from, ShownText.of(SubscriptionData.origin(subscription)))); }
+            catch (SubscriptionData.FetchException unreachable) { }
+        }
         final Config existing = clash;
         // Whichever way it is answered, Cancel, Back or a tap outside included, the asker is told.
         final Runnable declined = () -> answered(done, false);
         if (existing == null) {
             showConfirm(message, getString(R.string.import_confirm), null,
-                    () -> { addImported(name, source); answered(done, false); }, null, declined);
+                    () -> { addImported(name, source, subscription); answered(done, false); }, null, declined);
         } else {
             showConfirm(message, getString(R.string.import_replace), getString(R.string.import_add_copy),
-                    () -> { replaceImported(existing, name, source); answered(done, false); },
-                    () -> { addImported(name, source); answered(done, false); }, declined);
+                    () -> { replaceImported(existing, name, source, subscription); answered(done, false); },
+                    () -> { addImported(name, source, subscription); answered(done, false); }, declined);
         }
     }
     // After an import the page stays as it is, and the toast says what was added, as the desktop's does.
-    private void addImported(String name, String source) {
-        configs.add(new Config(name, source));
+    private void addImported(String name, String source) { addImported(name, source, null); }
+    private void addImported(String name, String source, String subscription) {
+        Config added = new Config(name, source);
+        added.subscription = subscription;
+        added.subscriptionUpdated = subscription == null ? 0 : System.currentTimeMillis();
+        configs.add(added);
         if (configs.size() == 1) activeIndex = 0;
         if (!saveConfigs()) return;
         render();
@@ -2334,11 +2488,15 @@ public final class MainActivity extends Activity {
     }
     // Replace: the config goes where the one it replaces was, and if that one is the one the VPN runs,
     // the VPN reconnects to this. If that one is gone by now, it is added.
-    private void replaceImported(Config existing, String name, String source) {
+    private void replaceImported(Config existing, String name, String source) { replaceImported(existing, name, source, null); }
+    private void replaceImported(Config existing, String name, String source, String subscription) {
         int at = configs.indexOf(existing);
-        if (at < 0) { addImported(name, source); return; }
+        if (at < 0) { addImported(name, source, subscription); return; }
         // The config goes where the old one was, and uses the profile it used.
-        configs.set(at, new Config(name, source, existing.profile));
+        Config replacement = new Config(name, source, existing.profile);
+        replacement.subscription = subscription;
+        replacement.subscriptionUpdated = subscription == null ? 0 : System.currentTimeMillis();
+        configs.set(at, replacement);
         if (!saveConfigs()) return;
         if (at == activeIndex) applyCurrentRules();
         render();
@@ -2498,6 +2656,28 @@ public final class MainActivity extends Activity {
         load.setOnClickListener(v -> pickCertificate(certificate));
         form.addView(ui.fieldArea(getString(R.string.editor_certificate), load, certificate, "editor:cert", 70), lp(-1, -2));
         gap(form, 10);
+        // A config that updates from a subscription: refresh it now, or stop the updates and keep it as it is.
+        if (editing != null && editing.subscription != null) {
+            LinearLayout subscriptionActions = row();
+            TextView refresh = ui.link(getString(R.string.subscription_refresh), 12, Ui.LinkKind.ACCENT, "subscription:refresh");
+            refresh.setOnClickListener(v -> {
+                Runnable refreshSaved = () -> { closeOverlay(shown[0]); refreshSubscription(editing, true); };
+                if (snapshot.get().equals(opened)) refreshSaved.run();
+                else showConfirm(getString(R.string.editor_discard_question), getString(R.string.editor_discard), refreshSaved);
+            });
+            subscriptionActions.addView(refresh, lp(-2, -2));
+            subscriptionActions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            TextView detach = ui.link(getString(R.string.subscription_stop), 12, Ui.LinkKind.DANGER, "subscription:stop");
+            detach.setOnClickListener(v -> showConfirm(getString(R.string.subscription_stop_question), getString(R.string.subscription_stop), () -> {
+                String source = editing.subscription;
+                editing.subscription = null;
+                if (!saveConfigs()) { editing.subscription = source; return; }
+                subscriptionActions.setVisibility(View.GONE);
+            }));
+            subscriptionActions.addView(detach, lp(-2, -2));
+            form.addView(subscriptionActions, lp(-1, -2));
+            gap(form, 10);
+        }
         Button cancel = ui.button(getString(R.string.text_cancel), Ui.Kind.SECONDARY, 88, "editor:cancel");
         cancel.setOnClickListener(v -> tryClose.run());
         Button save = ui.button(getString(R.string.text_save), Ui.Kind.PRIMARY, 88, "editor:save");
@@ -2562,7 +2742,10 @@ public final class MainActivity extends Activity {
                 else {
                     int current = configs.indexOf(editing);
                     if (current < 0) { checking[0] = false; save.setEnabled(true); return; }
-                    configs.set(current, new Config(n, checked.getToml(), chosenProfile[0]));
+                    Config changed = new Config(n, checked.getToml(), chosenProfile[0]);
+                    // The link to the subscription stays: the next refresh writes the server over what was edited.
+                    changed.subscription = editing.subscription; changed.subscriptionUpdated = editing.subscriptionUpdated;
+                    configs.set(current, changed);
                 }
                 boolean saved = saveConfigs();
                 closeOverlay(overlay);
@@ -4258,7 +4441,10 @@ public final class MainActivity extends Activity {
             JSONArray array = new JSONArray(ConfigStore.read(prefs));
             for (int i = 0; i < array.length(); i++) {
                 JSONObject o = array.getJSONObject(i);
-                configs.add(new Config(o.getString("name"), o.getString("toml"), SavedProfile.profileOf(o)));
+                Config config = new Config(o.getString("name"), o.getString("toml"), SavedProfile.profileOf(o));
+                config.subscription = o.has("subscription") ? o.getString("subscription") : null;
+                config.subscriptionUpdated = o.optLong("subscription_updated", 0);
+                configs.add(config);
             }
         } catch (Exception error) {
             storageFailed = true;
@@ -4289,6 +4475,7 @@ public final class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             try {
                 o.put("name", config.name); o.put("toml", config.toml);
+                if (config.subscription != null) { o.put("subscription", config.subscription); o.put("subscription_updated", config.subscriptionUpdated); }
                 // Only a profile other than Default is written: a config saved before there were profiles has none, and
                 // is Default, and so is one that names no profile.
                 if (!SplitProfiles.DEFAULT.equals(config.profile)) o.put("profile", config.profile);

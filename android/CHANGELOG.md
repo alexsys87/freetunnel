@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Subscriptions.** Configs → + → *Subscription…* adds a server from a
+  TrustTunnel subscription address, and a `tt://` link or a file that carries
+  one now offers it instead of leaving it out. FreeTunnel asks before it
+  fetches the address and keeps it encrypted with the configs. The config
+  refreshes itself once a day while the app is open; a refresh that would move
+  it to another server waits for you. The editor has *Refresh subscription* and
+  *Stop updates*. A subscription on the config's own server is fetched with the
+  config's certificate alone, as on the desktop.
 - **A config sent from a phone is no longer lost when the TV closes the window
   at that moment.** The phone was told *Sent* before the TV had the config, so
   closing the receiver right then dropped it without a word. The phone is now

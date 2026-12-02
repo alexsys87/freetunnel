@@ -94,7 +94,7 @@ another. Each record:
 | `0x0B` | Client random prefix | UTF-8 `prefix[/mask]` hex | no | empty | See [rules](#client-random-tag-0x0b) |
 | `0x0C` | Display name | UTF-8 string | no | empty | See [naming](#display-name-tag-0x0c) |
 | `0x0D` | DNS upstreams | string list | no | empty | See [encoding](#dns-upstream-list-tag-0x0d) |
-| `0x0E` | Subscription address | UTF-8 string, `https://` | no | — | Version 2. Desktop: fetched once the user agrees, see [rules](#subscription-address-tag-0x0e) |
+| `0x0E` | Subscription address | UTF-8 string, `https://` | no | — | Version 2. Fetched once the user agrees, see [rules](#subscription-address-tag-0x0e) |
 | `0x0F` | Client random auth key | UTF-8 hex | no | empty | Version 2. Kept (since desktop 1.4.1 and Android 1.1.0), see [rules](#client-random-auth-key-tag-0x0f) |
 | `0x10` | TLS profile | 1 byte | no | `0` (`chrome`) | Ignored by the desktop, kept by Android, see [rules](#tls-profile-tag-0x10) |
 
@@ -195,22 +195,26 @@ A value is accepted when it:
 
 Any other value fails the import. The error never quotes the address.
 
-On Windows, macOS and Linux FreeTunnel follows subscriptions:
+FreeTunnel follows subscriptions, on Windows, macOS and Linux and in the
+Android app:
 
 - A link with the address, or an endpoint's exported TOML with one, first asks
   "Fetch the subscription from …?", naming the address without its userinfo.
   Nothing is fetched before a click on *Continue*; *Cancel* drops the import.
 - The server the subscription names is then confirmed as a link's server is.
-  When the fetch fails and the link has a whole server of its own, that server
-  can be added instead, and it updates from the subscription later.
-- The address is kept in the system's credential store, never in the config
-  file, and the config refreshes itself from it. A refresh that names another
-  server asks first. The config editor offers *Refresh subscription* and
-  *Stop updates*.
+  On the desktop, when the fetch fails and the link has a whole server of its
+  own, that server can be added instead, and it updates from the subscription
+  later; Android says why the fetch failed and adds nothing.
+- The address is kept in the system's credential store (Android: the app's
+  encrypted config store), never in the config file, and the config refreshes
+  itself from it. A refresh that names another server asks first. The config
+  editor offers *Refresh subscription* and *Stop updates*.
 - Configs → + → *Subscription…* adds one from its address alone.
+- A client random auth key beside the address is refused (see
+  [tag `0x0F`](#client-random-auth-key-tag-0x0f)).
 
-With the `subscriptions/enabled` setting off, and in the Android app, the
-import does what it did before subscriptions:
+With the desktop's `subscriptions/enabled` setting off, the import does what
+it did before subscriptions:
 
 | The link carries | Result |
 | --- | --- |
@@ -232,7 +236,8 @@ of the Android app since 1.1.0, can.
   the endpoint, and the link imports as usual (the desktop from 1.4.1 on; it was
   refused before, as needing a newer core).
 - A value that is not whole bytes of hex fails the import as damaged.
-- On the desktop, a key beside a subscription address (tag `0x0E`) is refused:
+- A key beside a subscription address (tag `0x0E`) is refused, on the desktop
+  and on Android:
   "This server's subscription can't carry its client random auth key yet. Ask
   your provider for a regular link." A subscription's document has no field for
   the key, so the server it hands out would be without it.

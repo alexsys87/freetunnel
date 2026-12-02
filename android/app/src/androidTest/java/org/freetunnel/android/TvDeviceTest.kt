@@ -1853,7 +1853,9 @@ class TvDeviceTest {
                 .map { it.tag as String to descendants(it).filterIsInstance<TextView>().first().text.toString() }.toList()
         }
         val others = listOf("add:paste" to context.getString(R.string.text_paste_from_clipboard),
-            "add:file" to context.getString(R.string.add_from_file), "add:create" to context.getString(R.string.add_create_new))
+            "add:file" to context.getString(R.string.add_from_file),
+            "add:subscription" to context.getString(R.string.subscription_menu),
+            "add:create" to context.getString(R.string.add_create_new))
         if (!isTv) {
             val camera = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
             assertEquals((if (camera) listOf("add:scan" to context.getString(R.string.add_scan_qr)) else emptyList()) + others, rows)
@@ -1865,6 +1867,14 @@ class TvDeviceTest {
             eventually("Create new… opens the editor") { overlayTag(a, "editor") != null }
             assertTrue(shows(a, context.getString(R.string.text_new_configuration)))
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            eventually("Back closes the editor") { overlayTag(a, "editor") == null }
+            // Subscription… opens the card for the address, as the desktop's does.
+            click(a, "configs:add")
+            click(a, "add:subscription")
+            eventually("Subscription… opens its card") { overlayTag(a, "subscription") != null }
+            assertTrue(shows(a, context.getString(R.string.subscription_url)))
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            eventually("Back closes the subscription card") { overlayTag(a, "subscription") == null }
             return
         }
         assertEquals(listOf("add:receive" to context.getString(R.string.text_receive_from_phone)) + others, rows)

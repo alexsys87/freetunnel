@@ -273,4 +273,33 @@
     <string name="vpn_only_clear_question">"Remove every application that goes only through the VPN?"</string>
     <string name="vpn_only_locked">"VPN is off: %1$d VPN-only application(s) have no internet until it is on"</string>
     <string name="vpn_only_connect">"Connect"</string>
+    <!-- Subscriptions: adding a config from one, and its refreshes (SubscriptionData, MainActivity). -->
+    <string name="subscription_menu">"Subscription…"</string>
+    <string name="subscription_title">"Add a subscription"</string>
+    <string name="subscription_url">"HTTPS subscription URL"</string>
+    <string name="subscription_hint">"FreeTunnel asks before it fetches the address. The config it adds updates itself from the subscription, and the address is kept encrypted on this device."</string>
+    <string name="subscription_fetch">"Fetch the subscription from %1$s?"</string>
+    <string name="subscription_continue">"Continue"</string>
+    <string name="subscription_add">"Add"</string>
+    <string name="subscription_fetching">"Fetching the subscription…"</string>
+    <string name="subscription_busy">"A subscription is already being fetched"</string>
+    <string name="subscription_updates_from">"Updates from %1$s"</string>
+    <string name="subscription_updated">"“%1$s” updated from its subscription"</string>
+    <string name="subscription_up_to_date">"The subscription has no changes"</string>
+    <string name="subscription_host_changed">"The subscription moves this config from %1$s to %2$s. Apply?"</string>
+    <string name="subscription_apply">"Apply"</string>
+    <string name="subscription_review">"The subscription moves “%1$s” to another server. Refresh it in the editor to review."</string>
+    <string name="subscription_refresh">"Refresh subscription"</string>
+    <string name="subscription_stop">"Stop updates"</string>
+    <string name="subscription_stop_question">"Stop updates from the subscription? The config stays as it is now."</string>
+    <string name="subscription_bad_address">"The subscription address is not valid"</string>
+    <string name="subscription_bad_pin">"The config's certificate can't be read; ask your provider for a new link"</string>
+    <string name="subscription_offline">"Couldn't update (offline?)"</string>
+    <string name="subscription_untrusted">"Certificate not trusted; ask your provider for a new link"</string>
+    <string name="subscription_denied">"Access denied; import a new link from your provider"</string>
+    <string name="subscription_no_updates">"This server doesn't offer updates now"</string>
+    <string name="subscription_invalid">"The server sent an invalid update"</string>
+    <string name="subscription_newer_format">"Update FreeTunnel to read this subscription"</string>
+    <string name="subscription_newer_core">"This subscription sends a client random auth key, which FreeTunnel can't take from a subscription yet"</string>
+    <string name="subscription_auth_key_refused">"This server's subscription can't carry its client random auth key yet. Ask your provider for a regular link."</string>
 </resources>
