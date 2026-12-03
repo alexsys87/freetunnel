@@ -5,7 +5,7 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
-## 1.6.0
+## 1.7.0
 
 ### Added
 
@@ -16,6 +16,8 @@ compare link at the bottom of its release notes.
   config from it; a refresh that would move the config to another server asks
   first. The config editor has *Refresh subscription* and *Stop updates* for a
   config that follows one. On Windows, macOS and Linux.
+
+## 1.6.0
 
 ### Security
 
