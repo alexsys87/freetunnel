@@ -87,7 +87,7 @@ index a3e6f3f..fbf83d7 100644
              if (event->result < 0) {
                  listener->turn_read(conn->client_id, false);
 diff --git a/core/test/test_dns_routing.cpp b/core/test/test_dns_routing.cpp
-index 4bd9fc7..8b3df15 100644
+index 4bd9fc7..e4c109a 100644
 --- a/core/test/test_dns_routing.cpp
 +++ b/core/test/test_dns_routing.cpp
 @@ -1454,16 +1454,18 @@ TEST_F(DnsRoutingBase, FreeTunnelPolicyResetClosesFlowsWhileEndpointIsDown) {
@@ -180,3 +180,20 @@ index 4bd9fc7..8b3df15 100644
  // it around the VPN; its own excluded name moves it to the direct route.
  class FreeTunnelSharedAddressGeneralMode : public DnsRoutingBase,
                                             public testing::WithParamInterface<std::tuple<bool, bool>> {};
+@@ -1575,13 +1614,15 @@ TEST_F(DnsRoutingBase, FreeTunnelUnavailableSelectedFamilyNeverFallsBackToOtherR
+         vpn.exclusions_scannable_ports = ag::parse_scannable_ports("80").value();
+         for (bool direct : {false, true}) {
+             redirect_upstream->ip_version_availability.set();
+             bypass_upstream->ip_version_availability.set();
+             (direct ? bypass_upstream : redirect_upstream)->ip_version_availability.reset();
+             src = SocketAddress("[2001:db8::2]:42");
+-            const TunnelAddress destination = SocketAddress("[2001:db8::1]:80");
++            // A destination of its own for each connection: a listed host name the first one leaves cached
++            // for its address would send the second through the VPN (patch 17).
++            const TunnelAddress destination = SocketAddress(direct ? "[2001:db8::3]:80" : "[2001:db8::1]:80");
+             uint64_t id = vpn.listener_conn_id_generator.get();
+             ClientConnectRequest event = {id, IPPROTO_TCP, &src, &destination};
+             vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECT_REQUEST, &event);
+             const auto action = vpn.tunnel->finalize_connect_action({.id = id, .action = VPN_CA_DEFAULT});
+             vpn.tunnel->complete_connect_request(id, action);
+             run_event_loop_once();
