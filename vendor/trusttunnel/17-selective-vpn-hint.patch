@@ -1,0 +1,182 @@
+diff --git a/core/include/vpn/internal/vpn_connection.h b/core/include/vpn/internal/vpn_connection.h
+index 580750d..fbf21c9 100644
+--- a/core/include/vpn/internal/vpn_connection.h
++++ b/core/include/vpn/internal/vpn_connection.h
+@@ -48,12 +48,15 @@ enum VpnConnectionFlags {
+     CONNF_SESSION_CLOSED,
+     /// Connection is potentially targets the domain which is excluded
+     CONNF_SUSPECT_EXCLUSION,
+     /// The route depends on the host name this connection will show (SNI, HTTP Host), not yet seen:
+     /// the connection is accepted locally via the fake upstream until it shows one
+     CONNF_PENDING_HOSTNAME,
++    /// Selective mode: the host name cached for this address and application is in the list, so the
++    /// connection goes through the VPN even if its own host name is not (FreeTunnel patch 17)
++    CONNF_VPN_HINT,
+     /// An application rule decided the route (the connect request's own action): the STUN policy leaves it alone
+     CONNF_ROUTED_BY_APP,
+     /// The first datagram of a UDP flow has been looked at for a STUN message
+     CONNF_STUN_CHECKED,
+     /// Connection is established via the fake upstream to check if the host name is in exclusions
+     CONNF_FAKE_CONNECTION,
+diff --git a/core/src/tunnel.cpp b/core/src/tunnel.cpp
+index a3e6f3f..fbf83d7 100644
+--- a/core/src/tunnel.cpp
++++ b/core/src/tunnel.cpp
+@@ -398,16 +398,21 @@ static TunnelDomainLookupAction pass_through_domain_lookup(
+         log_conn(tunnel, conn, dbg, "Gave up to find domain name");
+         domain_extractor->reset();
+         break;
+     case DES_FOUND: {
+         log_conn(tunnel, conn, dbg, "Found domain in {} data: {}", (dir == DEPD_OUTGOING) ? "outgoing" : "incoming",
+                 r.domain);
+-        if (DFMS_EXCLUSION == filter->match_domain(r.domain)) {
++        const bool listed = DFMS_EXCLUSION == filter->match_domain(r.domain);
++        if (listed) {
+             action = TDLA_SHUTDOWN;
+         }
+-        filter->add_resolved_tag(conn->make_tag(), std::move(r.domain));
++        // FreeTunnel (patch 17): a connection that goes through the VPN by the listed host name cached for
++        // its address keeps that name cached, so that the next connection to this address has the same hint.
++        if (listed || !conn->flags.test(CONNF_VPN_HINT)) {
++            filter->add_resolved_tag(conn->make_tag(), std::move(r.domain));
++        }
+         domain_extractor->reset();
+         break;
+     }
+     case DES_PASS:
+         action = TDLA_PASS;
+         break;
+@@ -1132,12 +1137,19 @@ std::optional<VpnConnectAction> Tunnel::finalize_connect_action(ConnectRequestRe
+             // selective mode the cached one only makes it a suspect, and it is the fallback for a
+             // connection that shows no name (see the fake connection's fallback in `listener_handler`);
+             // in general mode it goes the VPN's way, where its own name moves it if it is excluded.
+             log_conn(this, conn, dbg, "Cached host name {} is excluded, waiting for this connection's own",
+                     *filter_result.domain);
+             filter_result.status = selective ? DFMS_SUSPECT_EXCLUSION : DFMS_DEFAULT;
++            // FreeTunnel (patch 17): in selective mode a site's companion domains (its API, its static
++            // content: YouTube's on googleapis.com, gstatic.com) are often not in the list, while they are
++            // served from the addresses of the listed ones. Sent directly, they leave the listed site broken
++            // ("no connection"). So the cached listed name sends the connection through the VPN unless its
++            // own name is listed as well, which goes through the VPN anyway: the hint only adds to what goes
++            // through the VPN, never takes from it.
++            conn->flags.set(CONNF_VPN_HINT, selective);
+         }
+         switch (filter_result.status) {
+         case DFMS_DEFAULT:
+             conn->action = request_result.action;
+             if (selective && scannable && conn->proto == IPPROTO_TCP && filter->has_domain_rules()) {
+                 // A host name cached for it, if any, was not excluded, and it was another connection's.
+@@ -1960,13 +1972,19 @@ void Tunnel::listener_handler(const std::shared_ptr<ClientListener> &listener, C
+                         encode_to_hex({event->data, std::min(event->length, size_t(517))}));
+                 if (this->vpn->domain_filter.match_tag(conn->make_tag()).status == DFMS_EXCLUSION) {
+                     log_conn(this, conn, dbg, "Host name cached for this address is excluded, routing by it");
+                     fallback_action = invert_action(vpn_mode_to_action(this->vpn->domain_filter.get_mode()));
+                     conn->action = fallback_action;
+                 }
++            } else if (conn->flags.test(CONNF_VPN_HINT)) {
++                // FreeTunnel (patch 17): see where the flag is set in `finalize_connect_action`.
++                log_conn(this, conn, dbg, "Host name cached for this address is listed, routing through the VPN");
++                fallback_action = invert_action(vpn_mode_to_action(this->vpn->domain_filter.get_mode()));
++                conn->action = fallback_action;
+             }
++            conn->flags.reset(CONNF_VPN_HINT);
+             conn->flags.reset(CONNF_SUSPECT_EXCLUSION);
+             conn->flags.reset(CONNF_PENDING_HOSTNAME);
+             event->result = static_cast<int>(initiate_connection_migration(
+                     this, conn, select_upstream(this, fallback_action, conn), {event->data, event->length}));
+             if (event->result < 0) {
+                 listener->turn_read(conn->client_id, false);
+diff --git a/core/test/test_dns_routing.cpp b/core/test/test_dns_routing.cpp
+index 4bd9fc7..8b3df15 100644
+--- a/core/test/test_dns_routing.cpp
++++ b/core/test/test_dns_routing.cpp
+@@ -1454,16 +1454,18 @@ TEST_F(DnsRoutingBase, FreeTunnelPolicyResetClosesFlowsWhileEndpointIsDown) {
+     EXPECT_TRUE(bypass_upstream->connections.empty());
+ }
+ 
+ // FreeTunnel: a host name learned from one connection is a hint about an address, not the identity of
+ // every later connection an application makes to it: on a shared address (a CDN, a hosting) the next
+ // one may be another site. In selective mode a TCP connection on a scannable port is accepted locally,
+-// opens neither route before it shows its own host name, and is routed by that name; only one that
+-// shows none is routed by the cached name. Either route works when the other cannot carry the address
+-// family, and one through the VPN is refused, never sent directly, while the endpoint is down. (General
+-// mode opens the VPN route at once: FreeTunnelSharedAddressGeneralMode below.)
++// opens neither route before it shows its own host name, and is routed by that name; one that shows
++// none is routed by the cached name, and so is one whose own name is not listed while the cached one
++// is (patch 17: a listed site's companion domains share its addresses). Either route works when the
++// other cannot carry the address family, and one through the VPN is refused, never sent directly,
++// while the endpoint is down. (General mode opens the VPN route at once:
++// FreeTunnelSharedAddressGeneralMode below.)
+ enum class SharedAddressName {
+     DIRECT,
+     VPN,
+     NONE,
+ };
+ 
+@@ -1477,14 +1479,14 @@ TEST_P(FreeTunnelSharedAddress, RoutesEachConnectionByItsOwnHostName) {
+     vpn.update_exclusions(selective ? VPN_MODE_SELECTIVE : VPN_MODE_GENERAL, selective ? "vpn.example" : "direct.example");
+     vpn.exclusions_scannable_ports = ag::parse_scannable_ports("80,443").value();
+     const SocketAddress shared(ipv6 ? "2001:db8::1" : "192.0.2.1", 80);
+     if (ipv6) {
+         src = SocketAddress("[2001:db8::2]:42");
+     }
+-    const bool expected_direct =
+-            own_name == SharedAddressName::NONE ? cached_direct : own_name == SharedAddressName::DIRECT;
++    // Directly only when neither its own name nor the cached one is listed (patch 17).
++    const bool expected_direct = own_name != SharedAddressName::VPN && cached_direct;
+     if (endpoint_down) {
+         vpn.kill_switch_on = true;
+         vpn.tunnel->on_before_endpoint_disconnect(redirect_upstream.get());
+         vpn.tunnel->upstream_handler(redirect_upstream, SERVER_EVENT_SESSION_CLOSED, nullptr);
+         vpn.tunnel->on_after_endpoint_disconnect(redirect_upstream.get());
+     }
+@@ -1524,12 +1526,49 @@ TEST_P(FreeTunnelSharedAddress, RoutesEachConnectionByItsOwnHostName) {
+ 
+ INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelSharedAddress,
+         testing::Combine(testing::Bool(),
+                 testing::Values(SharedAddressName::DIRECT, SharedAddressName::VPN, SharedAddressName::NONE),
+                 testing::Bool(), testing::Bool(), testing::Bool()));
+ 
++// FreeTunnel (patch 17): in selective mode a connection whose own host name is not listed goes through the
++// VPN while the name cached for its address is listed, and leaves that name cached, so that every later
++// connection to the address has the same hint (YouTube's pages and their googleapis.com, gstatic.com
++// requests share Google's addresses). Without the hint, an unlisted name goes directly.
++TEST_F(DnsRoutingBase, FreeTunnelSelectiveListedNameCachedForAddressKeepsCompanionsInVpn) {
++    vpn.update_exclusions(VPN_MODE_SELECTIVE, "vpn.example");
++    vpn.exclusions_scannable_ports = ag::parse_scannable_ports("80,443").value();
++    const SocketAddress shared("192.0.2.1", 80);
++    const TunnelAddress destination = shared;
++    auto connect = [&](const char *host) {
++        uint64_t id = vpn.listener_conn_id_generator.get();
++        ClientConnectRequest event = {id, IPPROTO_TCP, &src, &destination};
++        vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECT_REQUEST, &event);
++        const auto action =
++                vpn.tunnel->finalize_connect_action({.id = id, .action = VPN_CA_DEFAULT, .appname = "browser"});
++        vpn.tunnel->complete_connect_request(id, action);
++        run_event_loop_once();
++        vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECTION_ACCEPTED, &id);
++        const std::string request = AG_FMT("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", host);
++        ClientRead read = {id, reinterpret_cast<const uint8_t *>(request.data()), request.size(), 0};
++        vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_READ, &read);
++    };
++
++    connect("companion.example");
++    EXPECT_EQ(1, bypass_upstream->connections.size()) << "An unlisted name with no hint goes directly";
++    EXPECT_TRUE(redirect_upstream->connections.empty());
++
++    connect("vpn.example");
++    EXPECT_EQ(1, redirect_upstream->connections.size());
++    for (const char *host : {"companion.example", "other-companion.example"}) {
++        connect(host);
++    }
++    EXPECT_EQ(3, redirect_upstream->connections.size()) << "The listed name cached for the address was lost";
++    EXPECT_EQ(1, bypass_upstream->connections.size());
++    EXPECT_EQ(DFMS_EXCLUSION, vpn.domain_filter.match_tag({shared, "browser"}).status);
++}
++
+ // FreeTunnel: in general mode the VPN is the default route and a connection is opened there at once
+ // (patch 16), so that a destination the VPN cannot reach is refused while the application connects and
+ // it tries the site's next address. A host name cached for its address, excluded or not, does not send
+ // it around the VPN; its own excluded name moves it to the direct route.
+ class FreeTunnelSharedAddressGeneralMode : public DnsRoutingBase,
+                                            public testing::WithParamInterface<std::tuple<bool, bool>> {};
