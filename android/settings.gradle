@@ -1,7 +1,23 @@
-pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+pluginManagement {
+    repositories {
+        google()
+        // Maven Central through Google's mirror of it first: see dependencyResolutionManagement below.
+        maven { name = 'MavenCentralGoogleMirror'; url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories {
+        google()
+        // Maven Central is asked through Google's mirror of it first, and directly only for what the mirror lacks. The
+        // release build runs with no Gradle cache (android-release.yml), so it downloads every dependency, and Maven
+        // Central answers GitHub's runners with 429 Too Many Requests when they ask too much: the APK then did not build
+        // at all. The mirror serves the same files, byte for byte, and Google recommends it for this.
+        maven { name = 'MavenCentralGoogleMirror'; url = 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+    }
 }
 rootProject.name = 'FreeTunnelAndroid'
 include ':app'
