@@ -1,0 +1,87 @@
+diff --git a/core/src/tunnel.cpp b/core/src/tunnel.cpp
+index a3e6f3f..1e70c48 100644
+--- a/core/src/tunnel.cpp
++++ b/core/src/tunnel.cpp
+@@ -430,12 +430,15 @@ static bool is_stun_message(U8View data) {
+     }
+     const size_t length = (size_t(data[2]) << 8) | data[3];
+     return length % 4 == 0 && length == data.size() - HEADER_SIZE
+             && std::equal(std::begin(MAGIC_COOKIE), std::end(MAGIC_COOKIE), data.begin() + 4);
+ }
+ 
++// DNS over TLS (RFC 7858) and DNS over QUIC (RFC 9250).
++static constexpr uint16_t ENCRYPTED_DNS_PORT = 853;
++
+ static bool is_domain_scannable_port(const Tunnel *self, uint16_t port) {
+     return self->vpn->exclusions_scannable_ports.contains(port);
+ }
+ 
+ // How long a local accept is held back when it could make an application give up a working address.
+ static constexpr Millis LOCAL_ACCEPT_DELAY{650};
+@@ -1112,12 +1115,21 @@ std::optional<VpnConnectAction> Tunnel::finalize_connect_action(ConnectRequestRe
+     const DomainFilter *filter = &this->vpn->domain_filter;
+     if ((request_result.action.has_value() && request_result.action.value() != VPN_CA_DEFAULT)
+             || conn->flags.test(CONNF_PLAIN_DNS_CONNECTION)) {
+         conn->action = request_result.action;
+         conn->flags.set(CONNF_ROUTED_BY_APP,
+                 request_result.action.has_value() && request_result.action.value() != VPN_CA_DEFAULT);
++    } else if (this->vpn->dns_through_vpn && conn->addr.dstport() == ENCRYPTED_DNS_PORT) {
++        // FreeTunnel (patch 17): "DNS always through VPN" covers the plain DNS the DNS handler answers, and
++        // encrypted DNS as well: DNS over TLS and DNS over QUIC (port 853) from the system's resolver or an
++        // application go through the VPN whatever the rules say of the resolver's address. Sent directly,
++        // they are lookups from this network that a DNS leak test reports. An application's own rule, handled
++        // above, still decides for that application. DNS over HTTPS shares port 443 with the web and is not
++        // recognised here.
++        log_conn(this, conn, dbg, "Encrypted DNS port, routing through the VPN");
++        conn->action = VPN_CA_FORCE_REDIRECT;
+     } else if (const SocketAddress *dst = std::get_if<SocketAddress>(&conn->addr.dst); dst != nullptr) {
+         DomainFilterMatchResult filter_result = filter->match_tag(conn->make_tag());
+         const bool scannable = is_domain_scannable_port(this, dst->port());
+         // FreeTunnel (patch 16): only selective mode, where the default route is the direct one, accepts
+         // a connection locally until it shows its own host name. In general mode the default route is the
+         // VPN, so opening it first gives nothing away, and the connection is opened there at once, as
+diff --git a/core/test/test_dns_routing.cpp b/core/test/test_dns_routing.cpp
+index 4bd9fc7..a5956a9 100644
+--- a/core/test/test_dns_routing.cpp
++++ b/core/test/test_dns_routing.cpp
+@@ -1627,6 +1627,40 @@ TEST_P(FreeTunnelDnsThroughVpn, ResolvesEveryNameThroughTheVpn) {
+     EXPECT_EQ(0, system_unexpected);
+     EXPECT_EQ(0, bypass_upstream->connections.size());
+ }
+ 
+ INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelDnsThroughVpn,
+         testing::Combine(testing::Values(VPN_MODE_GENERAL, VPN_MODE_SELECTIVE), testing::Bool(), testing::Bool()));
++
++// FreeTunnel (patch 17): with dns_through_vpn, encrypted DNS (DNS over TLS, DNS over QUIC: port 853) goes
++// through the VPN, in either mode, even to a resolver address the rules send directly; an application's
++// own rule still decides. Without it, the rules decide as for any connection.
++class FreeTunnelEncryptedDnsThroughVpn : public DnsRoutingBase,
++                                         public testing::WithParamInterface<std::tuple<VpnMode, int, bool>> {};
++
++TEST_P(FreeTunnelEncryptedDnsThroughVpn, GoesThroughTheVpn) {
++    const auto [mode, proto, through_vpn] = GetParam();
++    vpn.dns_through_vpn = through_vpn;
++    // The resolver's address is routed directly in either mode: excluded in general mode, unlisted in
++    // selective mode.
++    vpn.update_exclusions(mode, mode == VPN_MODE_GENERAL ? "192.0.2.53" : "vpn.example");
++    const TunnelAddress destination = SocketAddress("192.0.2.53:853");
++    for (auto app_action : {VPN_CA_DEFAULT, VPN_CA_FORCE_BYPASS}) {
++        const size_t vpn_connections = redirect_upstream->connections.size();
++        uint64_t id = vpn.listener_conn_id_generator.get();
++        ClientConnectRequest event = {id, proto, &src, &destination};
++        vpn.tunnel->listener_handler(client_listener, CLIENT_EVENT_CONNECT_REQUEST, &event);
++        const auto action =
++                vpn.tunnel->finalize_connect_action({.id = id, .action = app_action, .appname = "resolver"});
++        const bool expected_vpn = through_vpn && app_action == VPN_CA_DEFAULT;
++        EXPECT_EQ(expected_vpn, action == VPN_CA_FORCE_REDIRECT) << magic_enum::enum_name(app_action);
++        if (expected_vpn && proto == IPPROTO_TCP) {
++            vpn.tunnel->complete_connect_request(id, action);
++            run_event_loop_once();
++            EXPECT_EQ(vpn_connections + 1, redirect_upstream->connections.size());
++        }
++    }
++}
++
++INSTANTIATE_TEST_SUITE_P(FreeTunnel, FreeTunnelEncryptedDnsThroughVpn,
++        testing::Combine(testing::Values(VPN_MODE_GENERAL, VPN_MODE_SELECTIVE),
++                testing::Values(int(IPPROTO_TCP), int(IPPROTO_UDP)), testing::Bool()));
