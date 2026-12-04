@@ -1268,6 +1268,9 @@ endif ()
 # So is the check, in a job the release job needs, that the core pinned in
 # scripts/upstream_ref.txt is a stable TrustTunnelClient release
 # (scripts/check-core-pin-release.sh), against a stand-in gh again.
+# So is the choice, in Build and Tests, to run a macOS job again on an Intel
+# runner when GitHub gave it no arm64 one (scripts/macos-runner-fallback.sh),
+# which the release's check above also uses.
 # So is the desktop CI's question whether a pull request touches anything but
 # Android's files (scripts/check-desktop-changes.sh), whose false skips the
 # work of every desktop check. And so are the Android release's checks of its
@@ -1298,8 +1301,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
                  COMMAND ${FT_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/test_core_pin_release.sh)
         add_test(NAME desktop_changes
                  COMMAND ${FT_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/test_desktop_changes.sh)
+        add_test(NAME macos_runner_fallback
+                 COMMAND ${FT_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/test_macos_runner_fallback.sh)
     else ()
-        message(STATUS "release_ci_gate, core_pin_release and desktop_changes not built: they need bash and jq")
+        message(STATUS "release_ci_gate, core_pin_release, desktop_changes and macos_runner_fallback not built: they need bash and jq")
     endif ()
     if (FT_BASH AND FT_OPENSSL_CLI)
         add_test(NAME release_signature

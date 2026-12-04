@@ -11,8 +11,10 @@
 # commit, but what they built and tested is that commit merged into the base
 # branch as it then was, which is not necessarily what is being released.
 #
-# Passes once every workflow has a successful run on the commit. Waits while a
-# run is still going and none has passed yet. Fails, naming the runs, when every
+# Passes once every workflow has a successful run on the commit. A run that
+# failed only because a macOS job never got a runner, and whose Intel copy of
+# that job passed, is a successful one (scripts/macos-runner-fallback.sh). Waits
+# while a run is still going and none has passed yet. Fails, naming the runs, when every
 # run finished and none passed, or when there is no run at all.
 #
 # usage: check-release-ci.sh <commit-sha> <workflow-file>...
@@ -29,10 +31,11 @@ fi
 repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 wait_minutes="${WAIT_MINUTES:-120}"
 poll="${POLL_SECONDS:-60}"
+fallback="$(dirname "${BASH_SOURCE[0]}")/macos-runner-fallback.sh"
 deadline=$(( $(date +%s) + wait_minutes * 60 ))
 
 # One line per run of workflow $1 that tested this commit:
-# status, conclusion, event, URL. Three attempts: an API hiccup should not cost
+# status, conclusion, event, URL, id. Three attempts: an API hiccup should not cost
 # a release, and a real permission error fails the same way three times.
 runs_of() {
   local json attempt
@@ -41,7 +44,7 @@ runs_of() {
                  -f head_sha="$sha" -f per_page=100)" \
        && jq -r '.workflow_runs[]
                  | select(.event != "pull_request" and .event != "pull_request_target")
-                 | [.status, (.conclusion // "none"), .event, .html_url]
+                 | [.status, (.conclusion // "none"), .event, .html_url, (.id | tostring)]
                  | @tsv' <<<"$json"; then
       return 0
     fi
@@ -67,6 +70,14 @@ verdict() {
     echo "$wf passed on $sha"
     return 0
   fi
+  local status id
+  while IFS=$'\t' read -r status _ _ _ id; do
+    [[ "$status" == completed && -n "$id" ]] || continue
+    if POLL_SECONDS="$poll" bash "$fallback" passed "$id" >/dev/null; then
+      echo "$wf passed on $sha (run $id: a macOS job had no runner, and its Intel copy passed)"
+      return 0
+    fi
+  done <<<"$runs"
   if awk -F'\t' '$1 != "completed" { found = 1 } END { exit !found }' <<<"$runs"; then
     return 2
   fi

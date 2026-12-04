@@ -13,12 +13,23 @@ SHA=0123456789abcdef0123456789abcdef01234567
 
 # Answers `gh api -X GET repos/<repo>/actions/workflows/<wf>/runs -f head_sha=…`
 # with $FIXTURES/<wf>.<n>.json on its n-th call for that workflow, or with the
-# last fixture once they run out, and logs every call.
+# last fixture once they run out, and logs every call. Answers
+# `gh api -X GET repos/<repo>/actions/runs/<id>/jobs?filter=latest`, which the
+# gate asks of a run that did not succeed (scripts/macos-runner-fallback.sh),
+# with $FIXTURES/jobs.<id>.json, or with no jobs.
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 printf '%s\n' "$*" >> "$FIXTURES/calls.log"
+for a in "$@"; do
+  case "$a" in
+    repos/*/actions/runs/*/jobs*)
+      id="${a%/jobs*}"; id="${id##*/}"
+      cat "$FIXTURES/jobs.$id.json" 2>/dev/null || echo '{"total_count":0,"jobs":[]}'
+      exit 0 ;;
+  esac
+done
 wf=""
 for a in "$@"; do
   case "$a" in repos/*/actions/workflows/*/runs) wf="${a%/runs}"; wf="${wf##*/}" ;; esac
@@ -37,8 +48,20 @@ chmod +x "$TMP/bin/gh"
 
 # run <status> <conclusion as JSON> <event> <id>
 run() {
-  printf '{"status":"%s","conclusion":%s,"event":"%s","html_url":"https://example.invalid/runs/%s"}' \
-    "$1" "$2" "$3" "$4"
+  printf '{"id":%s,"status":"%s","conclusion":%s,"event":"%s","html_url":"https://example.invalid/runs/%s"}' \
+    "$4" "$1" "$2" "$3" "$4"
+}
+# job <name> <conclusion> <runner name> <steps>: a finished job, for jobs.<id>.json
+job() {
+  local steps="[]"
+  [[ "$4" -gt 0 ]] && steps='[{"name":"Set up job"}]'
+  printf '{"name":"%s","status":"completed","conclusion":"%s","runner_name":"%s","steps":%s}' \
+    "$1" "$2" "$3" "$steps"
+}
+# jobs [job...] > fixture
+jobs() {
+  local IFS=,
+  printf '{"total_count":%d,"jobs":[%s]}\n' "$#" "$*"
 }
 # runs [run...] > fixture
 runs() {
@@ -134,5 +157,29 @@ touch "$TMP/f/tests.yml.fail"
 gate
 expect "an API error is not a pass" 1 "could not list the tests.yml runs"
 [[ "$(calls tests.yml)" -eq 3 ]] || { echo "FAIL: asked $(calls tests.yml) times, wanted 3"; fail=1; }
+
+fresh
+runs "$(run completed '"failure"' push 13)" > "$TMP/f/tests.yml.1.json"
+jobs "$(job 'Unit tests (ubuntu-latest)' success r 1)" \
+  "$(job 'Unit tests (macos-15)' cancelled '' 0)" \
+  "$(job 'Unit tests (macos-15) on Intel' success r 1)" > "$TMP/f/jobs.13.json"
+gate
+expect "a run saved by its Intel copy passes" 0 "tests.yml passed on $SHA \(run 13: a macOS job had no runner"
+grep -q "repos/owner/repo/actions/runs/13/jobs?filter=latest" "$TMP/f/calls.log" \
+  || { echo "FAIL: the failed run's jobs were not asked for:"; cat "$TMP/f/calls.log"; fail=1; }
+
+fresh
+runs "$(run completed '"failure"' push 14)" > "$TMP/f/tests.yml.1.json"
+jobs "$(job 'Unit tests (macos-15)' cancelled '' 0)" \
+  "$(job 'Unit tests (macos-15) on Intel' failure r 1)" > "$TMP/f/jobs.14.json"
+gate
+expect "a run whose Intel copy failed does not" 1 "no tests.yml run on $SHA succeeded"
+
+fresh
+runs "$(run completed '"failure"' push 15)" > "$TMP/f/tests.yml.1.json"
+jobs "$(job 'Unit tests (macos-15)' failure r 1)" \
+  "$(job 'Unit tests (macos-15) on Intel' success r 1)" > "$TMP/f/jobs.15.json"
+gate
+expect "nor one whose arm64 job ran and failed" 1 "no tests.yml run on $SHA succeeded"
 
 exit "$fail"
