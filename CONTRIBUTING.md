@@ -430,8 +430,8 @@ app on all three platforms, and `build.yml` checks for them.
 ### Vendored core patches
 
 The patches in `vendor/trusttunnel/` change the upstream core. Today there are
-seventeen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
-layer (`net/`), six in its routing (`core/`), three in both the routing and the
+eighteen: four in the core's C++ wrapper (`trusttunnel/`), three in its network
+layer (`net/`), seven in its routing (`core/`), three in both the routing and the
 wrapper, and one in both the routing and the network layer:
 
 | Patch | What it adds |
@@ -453,6 +453,7 @@ wrapper, and one in both the routing and the network layer:
 | `15-dns-through-vpn.patch` | `VpnSettings.dns_through_vpn` and `vpn_set_dns_through_vpn()`, taken live: every name an application asks for is resolved as a VPN name, through the VPN while the endpoint is up and under the kill switch while it is not, whichever way the rules then route its traffic |
 | `16-general-mode-vpn-route-first.patch` | Narrows 11 to selective mode: in general mode, where the default route is the VPN, a connection is opened there at once rather than accepted locally, so a destination the VPN server cannot reach is refused while the application connects and it tries the site's next address; a host name cached for the address no longer sends it directly, and its own excluded name still moves it |
 | `17-selective-vpn-hint.patch` | In selective mode, while the host name cached for an address and application is in the list, a connection there whose own name is not listed goes through the VPN too, and leaves the listed name cached: a listed site's companion domains (YouTube's on googleapis.com and gstatic.com) share its addresses, and sent directly they leave it broken. It only adds to what goes through the VPN; a listed own name goes there as before |
+| `18-encrypted-dns-through-vpn.patch` | Extends 15 to encrypted DNS: with `dns_through_vpn`, a connection to port 853 (DNS over TLS, DNS over QUIC) from the system's resolver or an application goes through the VPN whatever the rules say of its address; an application's own rule still decides. DNS over HTTPS, on port 443, is not recognised |
 
 Rules:
 

@@ -17,6 +17,14 @@ compare link at the bottom of its release notes.
   other connections the same application makes to it go through the VPN as
   well, as they did in 1.5.0. Nothing that went through the VPN goes directly
   because of this.
+- **DNS always through VPN now covers encrypted DNS.** Windows (with
+  encrypted DNS turned on for the network adapter) and applications that
+  look up names over DNS over TLS or DNS over QUIC, on port 853, sent those
+  lookups around the VPN when the rules sent the resolver's address
+  directly, as they do in *Through VPN* mode: a DNS leak test saw them. With
+  the switch on, they now go through the VPN. An application's own rule
+  still decides for that application. DNS over HTTPS shares its port with
+  the web and is not covered.
 
 ## 1.7.0
 
