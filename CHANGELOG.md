@@ -9,6 +9,14 @@ compare link at the bottom of its release notes.
 
 ### Fixed
 
+- **YouTube works again with *Only blocked sites through VPN*.** Since 1.5.1 the
+  page loaded through the VPN but said there was no connection: YouTube also
+  talks to Google domains that are not in the blocked list (googleapis.com,
+  gstatic.com), and those went directly, as each connection was routed by its
+  own name. Now, while an address has just served a site from the list, the
+  other connections the same application makes to it go through the VPN as
+  well, as they did in 1.5.0. Nothing that went through the VPN goes directly
+  because of this.
 - **DNS always through VPN now covers encrypted DNS.** Windows (with
   encrypted DNS turned on for the network adapter) and applications that
   look up names over DNS over TLS or DNS over QUIC, on port 853, sent those
