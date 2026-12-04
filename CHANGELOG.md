@@ -5,6 +5,19 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
+## Unreleased
+
+### Fixed
+
+- **YouTube works again with *Only blocked sites through VPN*.** Since 1.5.1 the
+  page loaded through the VPN but said there was no connection: YouTube also
+  talks to Google domains that are not in the blocked list (googleapis.com,
+  gstatic.com), and those went directly, as each connection was routed by its
+  own name. Now, while an address has just served a site from the list, the
+  other connections the same application makes to it go through the VPN as
+  well, as they did in 1.5.0. Nothing that went through the VPN goes directly
+  because of this.
+
 ## 1.7.0
 
 ### Added
