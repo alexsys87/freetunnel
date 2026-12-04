@@ -72,7 +72,8 @@ its own signing key, so the two projects' releases do not update each other.
   (see [Always-on VPN](#always-on-vpn-and-block-connections-without-vpn) below;
   Settings shows a notice with a link to them while Android does not run the
   VPN so).
-  Android controls crash restart; neither START_STICKY nor Always-on is a watchdog.
+  Android controls crash restart; neither START_STICKY nor Always-on is a watchdog. Where the phone puts the VPN to sleep
+  or stops it in the background, see *Background work* in [Settings](#settings-and-logs).
 - Replacement TUN established before releasing the previous one. Unsupported
   IPv6 is blocked; supported IPv6 imported from links uses global `2000::/3`.
   VPN is unmetered on Android 10+; fatal errors show a separate notification.
@@ -156,6 +157,18 @@ Android-only list.
   on a phone or tablet with Android 10 or later, a notice while the last session did not run as
   Android's Always-on VPN with Block connections without VPN, and *Open Android's VPN settings*
   (see [Always-on VPN](#always-on-vpn-and-block-connections-without-vpn) below).
+- **Background work**, Android's own: what keeps Android and the phone maker's battery manager from putting the VPN to
+  sleep while the app is not open (`BackgroundWork`). *Keep awake while connected* (off by default, as it costs battery):
+  the VPN service holds a partial wake lock, and before Android 14 a Wi-Fi lock, from the moment a session starts until no
+  session runs, so that the core's keepalives and the service's own reconnects, whose delays wait on uptime, go on with the
+  screen off; a change applies to a running session at once. On a phone or tablet, while Android optimizes the app's battery
+  use, a notice and *Turn off battery optimization* (Android's question, or its list where it has none); while the app's
+  background activity is restricted (Android 9 and later), a notice and *Open the app's settings*. Then *Autostart and
+  battery settings*, with a line on why: the maker's own screen of apps allowed to start and run in the background, tried
+  only for the device's maker (Xiaomi, Redmi and POCO, Huawei, Honor, Oppo, Realme and OnePlus, Vivo and iQOO, Samsung, Asus,
+  Meizu, LeEco), each screen at most once, and otherwise the app's page in Android's settings, where Android 12 and later
+  has *Battery: Unrestricted*. The section is drawn again when the app comes back from those screens. A TV, with no battery
+  to save, has the switch alone.
 - **Excluded routes**: subnets that bypass the tunnel at the routing level, whatever the split rules say, as
   chips (the **×** takes one out at once) and a field that takes several at once, separated by spaces, commas
   or semicolons. What is no subnet is named, and a **/0**, which is every address and would take all its

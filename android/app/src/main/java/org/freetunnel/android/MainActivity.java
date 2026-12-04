@@ -319,6 +319,8 @@ public final class MainActivity extends Activity {
         if (vpnState == 0) stopping = false;
         // Settings is only refreshed, not rebuilt, so it keeps its scroll position.
         if (page <= 1) render();
+        // Back from Android's battery settings, Background work says what is so now (and Settings keeps its scroll position).
+        else if (page == 3 && !backgroundState().equals(backgroundShown)) render();
         else if (page == 3) refreshUpdateControls();
         else if (page == 4) { refreshLog(false); scheduleLogTick(); }
         host.removeCallbacks(subscriptionTicker); host.post(subscriptionTicker);
@@ -3888,9 +3890,10 @@ public final class MainActivity extends Activity {
     // The Settings page, as the desktop's is (qml/pages/SettingsPage.qml), top to bottom: General (Language and Theme as Dropdowns,
     // a line between the rows, and Connect on startup), Security (the storage banner and Kill switch), Excluded routes (chips, and a
     // field), Logging, Maintenance (the update line) and the footer. Left out are what only the desktop has: Launch at system startup,
-    // Hotkeys and the Windows-only ports row. Android's own is one notice under Kill switch: Always-on VPN with Block connections
-    // without VPN, while Android does not run the VPN so (systemLockdown).
-    // Keys: settings:language, settings:theme, switch:auto_connect, switch:killswitch, lockdown:notice, lockdown:open, routes:restore, routes:clear, route:N, routes:input, switch:logging,
+    // Hotkeys and the Windows-only ports row. Android's own are one notice under Kill switch: Always-on VPN with Block connections
+    // without VPN, while Android does not run the VPN so (systemLockdown); and Background work, under Security (backgroundWork).
+    // Keys: settings:language, settings:theme, switch:auto_connect, switch:killswitch, lockdown:notice, lockdown:open, the Background
+    // work section's (backgroundWork), routes:restore, routes:clear, route:N, routes:input, switch:logging,
     // settings:update (with update:tick, update:arrow, update:dots and update:version beside it), and in the footer settings:site
     // and settings:core.
     private void settings(LinearLayout body) {
@@ -3923,6 +3926,10 @@ public final class MainActivity extends Activity {
         storageBanner(body);
         addSwitch(body, getString(R.string.settings_kill_switch), getString(R.string.settings_kill_switch_hint), "killswitch", true);
         systemLockdown(body);
+
+        // Background work.
+        section(body, getString(R.string.background_section));
+        backgroundWork(body);
 
         // Excluded routes.
         excludedRoutes(body);
@@ -3975,6 +3982,56 @@ public final class MainActivity extends Activity {
         openLp.leftMargin = -dp(Ui.LINK_PAD_H_DP);
         body.addView(open, openLp);
         gap(body, 6);
+    }
+
+    // Settings > Background work (BackgroundWork): what keeps Android, and the phone maker's battery manager, from putting the VPN
+    // to sleep while the app is not on the screen. Keep awake, a switch (off by default: it costs battery); while Android optimizes
+    // the app's battery use or restricts its background activity, a notice saying what that does, with a link that asks Android
+    // not to; and a link to the maker's own screen of apps allowed to start and run in the background, or the app's page in
+    // Android's settings where the maker has none this app knows of. A TV has no battery to save: the switch alone.
+    // Keys: switch:keep_awake, background:notice, background:battery, background:restricted and background:maker.
+    private String backgroundShown = "";
+
+    // What the section shows depends on: whether Android optimizes the app's battery use, and whether it restricts it.
+    private String backgroundState() {
+        if (isTv()) return "tv";
+        return (BackgroundWork.ignoringBatteryOptimizations(this) ? "free" : "optimized")
+                + (BackgroundWork.backgroundRestricted(this) ? ",restricted" : "");
+    }
+
+    private void backgroundWork(LinearLayout body) {
+        backgroundShown = backgroundState();
+        addSwitch(body, getString(R.string.background_keep_awake), getString(R.string.background_keep_awake_hint),
+                BackgroundWork.PREF_KEEP_AWAKE, false);
+        if (isTv()) return;
+        boolean optimized = !BackgroundWork.ignoringBatteryOptimizations(this);
+        boolean restricted = BackgroundWork.backgroundRestricted(this);
+        gap(body, 6);
+        if (optimized || restricted) {
+            TextView notice = ui.notice(getString(restricted ? R.string.background_restricted_hint : R.string.background_optimized_hint));
+            notice.setTag("background:notice");
+            body.addView(notice, lp(-1, -2));
+            gap(body, 6);
+        }
+        if (optimized) backgroundLink(body, R.string.background_battery, "background:battery",
+                () -> BackgroundWork.requestIgnoreBatteryOptimizations(this));
+        if (restricted) backgroundLink(body, R.string.background_restricted_open, "background:restricted",
+                () -> BackgroundWork.openAppDetails(this));
+        backgroundLink(body, R.string.background_maker, "background:maker", () -> BackgroundWork.openManufacturerSettings(this));
+        TextView makerHint = label(getString(R.string.background_maker_hint), 11, t().textFaint);
+        body.addView(makerHint, lp(-1, -2));
+        gap(body, 6);
+    }
+
+    private interface Opener { boolean open(); }
+
+    // An accent link as wide as its words, which opens a screen of Android's or the maker's, and says so where there is none.
+    private void backgroundLink(LinearLayout body, int text, String key, Opener opener) {
+        TextView link = ui.link(getString(text), 12, Ui.LinkKind.ACCENT, key);
+        link.setOnClickListener(v -> { if (!opener.open()) toast(getString(R.string.background_no_settings)); });
+        LinearLayout.LayoutParams linkLp = ui.linkLp(false);
+        linkLp.leftMargin = -dp(Ui.LINK_PAD_H_DP);
+        body.addView(link, linkLp);
     }
 
     // A link out of the app: the browser's, where there is one. Most TVs have none, and say so.
@@ -4257,6 +4314,8 @@ public final class MainActivity extends Activity {
         sw.setListener((v, enabled) -> {
             prefs.edit().putBoolean(key, enabled).apply();
             if (key.equals("killswitch")) applyCurrentRules();
+            // A session that runs takes its wake lock, or lets it go, at once.
+            if (key.equals(BackgroundWork.PREF_KEEP_AWAKE)) FreeTunnelVpnService.refreshKeepAwake();
         });
         parent.addView(ui.toggleRow(title, subtitle, sw), ui.focusRowLp());
     }

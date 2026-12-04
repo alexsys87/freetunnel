@@ -224,6 +224,16 @@
     <string name="lockdown_hint">"Kill switch работает, только пока FreeTunnel запущен. Включите в Android «Постоянная VPN» и «Блокировать соединения без VPN», чтобы трафик не шёл мимо VPN после сбоя или перезагрузки. Тогда Android блокирует и приложения, идущие мимо VPN."</string>
     <string name="lockdown_open">"Открыть настройки VPN в Android"</string>
     <string name="lockdown_no_settings">"На этом устройстве нет настроек VPN"</string>
+    <string name="background_section">"Работа в фоне"</string>
+    <string name="background_keep_awake">"Не засыпать при подключении"</string>
+    <string name="background_keep_awake_hint">"телефон не усыпляет VPN при выключенном экране; расходует больше заряда"</string>
+    <string name="background_optimized_hint">"Android оптимизирует расход заряда FreeTunnel и может усыпить или остановить VPN, пока приложение не открыто. Разрешите FreeTunnel работать в фоне."</string>
+    <string name="background_restricted_hint">"Для FreeTunnel ограничена работа в фоне: Android может остановить VPN, пока приложение не открыто. Снимите ограничение на странице приложения в настройках Android."</string>
+    <string name="background_battery">"Отключить оптимизацию батареи"</string>
+    <string name="background_restricted_open">"Открыть настройки приложения"</string>
+    <string name="background_maker">"Автозапуск и настройки батареи"</string>
+    <string name="background_maker_hint">"На многих телефонах (Xiaomi, Huawei, Honor, Samsung, Oppo, Vivo и других) есть свой менеджер батареи, который останавливает приложения независимо от настроек Android. Разрешите там FreeTunnel автозапуск и работу в фоне."</string>
+    <string name="background_no_settings">"На этом устройстве нет таких настроек"</string>
     <string name="settings_excluded_routes">"Исключённые маршруты"</string>
     <string name="settings_restore_defaults">"По умолчанию"</string>
     <string name="settings_routes_restore_question">"Заменить исключённые маршруты стандартными?"</string>
