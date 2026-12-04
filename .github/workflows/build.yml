@@ -1570,7 +1570,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/macos-runner-fallback.sh watch "Build (freetunnel-macos-universal)"
+        run: echo "fallback=true" >> "$GITHUB_OUTPUT"  # TEMPORARY: force the Intel copy to check it; reverted before merge
 
   # The macOS leg of build, its matrix entry and its steps (both anchored
   # there), on an Intel runner, when macos-runner saw it end without a runner.
