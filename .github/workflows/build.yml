@@ -1030,6 +1030,24 @@ jobs:
           mv "$appimage" "out/freetunnel-x86_64.AppImage"
           ls -la out
 
+      # On an Intel Mac, Homebrew lives in /usr/local, and Apple clang and ld
+      # search /usr/local/include and /usr/local/lib by default. On the
+      # Intel runner of build-macos-intel, the runner's own Homebrew nghttp2 and
+      # OpenSSL headers won over the core's (conan's nghttp2 fork, BoringSSL):
+      # "use of undeclared identifier 'nghttp2_session_get_stream'". A
+      # Homebrew library could likewise end up linked into the app. The arm64
+      # runner's Homebrew is in /opt/homebrew, which nothing searches. So on
+      # Intel both directories are moved aside before the build. Homebrew's
+      # tools reach their libraries through /usr/local/opt and the Cellar,
+      # which stay.
+      - name: Hide Homebrew's headers and libraries (macOS on Intel)
+        if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'macos' && runner.arch == 'X64'
+        run: |
+          set -eux
+          for d in /usr/local/include /usr/local/lib; do
+            if [ -e "$d" ]; then sudo mv "$d" "$d.hidden-by-ci"; fi
+          done
+
       - name: Build & package universal (macOS)
         if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'macos'
         run: |
