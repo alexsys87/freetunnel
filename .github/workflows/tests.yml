@@ -226,7 +226,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "fallback=true" >> "$GITHUB_OUTPUT"  # TEMPORARY: force the Intel copy to check it; reverted before merge
+        run: bash scripts/macos-runner-fallback.sh watch "Unit tests (macos-15)"
 
   # The macOS leg of unit, its steps anchored there, on an Intel runner. The
   # name is the leg's with " on Intel" after it: that is how
