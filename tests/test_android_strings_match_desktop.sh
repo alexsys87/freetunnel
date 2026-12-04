@@ -351,6 +351,18 @@ lockdown_hint
 lockdown_open
 lockdown_no_settings
 
+## Settings > Background work: Android's battery optimization and background restriction, the phone maker's own battery manager and a wake lock, which the desktop has no counterpart of
+background_section
+background_keep_awake
+background_keep_awake_hint
+background_optimized_hint
+background_restricted_hint
+background_battery
+background_restricted_open
+background_maker
+background_maker_hint
+background_no_settings
+
 ## Subscriptions: what Android words its own way (the hint names its encrypted store, a fetch's progress and outcome are toasts the desktop logs)
 subscription_hint
 subscription_fetching

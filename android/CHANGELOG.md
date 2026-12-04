@@ -1,5 +1,20 @@
 # Android changes
 
+## Unreleased
+
+- **Settings → Background work**, for phones that put the VPN to sleep or
+  stop it while the app is not open:
+  - *Keep awake while connected* keeps the phone from deep sleep while the VPN
+    runs, so that the connection is kept up and reconnects with the screen
+    off. Off by default: it uses more battery.
+  - While Android optimizes FreeTunnel's battery use, or restricts its
+    background activity, a notice says so, with *Turn off battery
+    optimization* (Android's own question) or *Open the app's settings*.
+  - *Autostart and battery settings* opens the phone maker's own screen where
+    there is one (Xiaomi, Huawei, Honor, Samsung, Oppo, Realme, OnePlus, Vivo,
+    Asus, Meizu), and otherwise the app's page in Android's settings. These
+    battery managers stop apps whatever Android's own settings say.
+
 ## 1.5.0
 
 - **Subscriptions.** Configs → + → *Subscription…* adds a server from a

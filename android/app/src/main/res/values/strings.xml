@@ -224,6 +224,16 @@
     <string name="lockdown_hint">"The kill switch works only while FreeTunnel runs. Turn on Android\'s Always-on VPN and Block connections without VPN, so that traffic does not go around the VPN after a crash or a restart. Android then also blocks the applications that bypass the VPN."</string>
     <string name="lockdown_open">"Open Android\'s VPN settings"</string>
     <string name="lockdown_no_settings">"This device has no VPN settings to open"</string>
+    <string name="background_section">"Background work"</string>
+    <string name="background_keep_awake">"Keep awake while connected"</string>
+    <string name="background_keep_awake_hint">"the phone does not put the VPN to sleep with the screen off; uses more battery"</string>
+    <string name="background_optimized_hint">"Android optimizes FreeTunnel\'s battery use, and may put the VPN to sleep or stop it while the app is not open. Allow FreeTunnel to run in the background."</string>
+    <string name="background_restricted_hint">"Background activity is restricted for FreeTunnel: Android may stop the VPN while the app is not open. Remove the restriction on the app\'s page in Android\'s settings."</string>
+    <string name="background_battery">"Turn off battery optimization"</string>
+    <string name="background_restricted_open">"Open the app\'s settings"</string>
+    <string name="background_maker">"Autostart and battery settings"</string>
+    <string name="background_maker_hint">"Many phones (Xiaomi, Huawei, Honor, Samsung, Oppo, Vivo and others) have their own battery manager, which stops apps whatever Android\'s settings say. Allow FreeTunnel to start automatically and run in the background there."</string>
+    <string name="background_no_settings">"This device has no such settings to open"</string>
     <string name="settings_excluded_routes">"Excluded routes"</string>
     <string name="settings_restore_defaults">"Restore defaults"</string>
     <string name="settings_routes_restore_question">"Replace the excluded routes with the defaults?"</string>

@@ -11,10 +11,12 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.core.app.NotificationCompat
@@ -128,6 +130,11 @@ class FreeTunnelVpnService : VpnService() {
             if (!locking && VpnOnlyApps.installed(context).isEmpty()) return
             send(context, ACTION_LOCK)
         }
+        /**
+         * Settings' Keep awake changed (BackgroundWork.PREF_KEEP_AWAKE): a session that runs takes or lets go of its wake lock at
+         * once. Nothing when no service runs: the next session reads the setting.
+         */
+        @JvmStatic fun refreshKeepAwake() { owner?.let { service -> service.execute { service.updateKeepAwake() } } }
         private fun send(context: Context, action: String) {
             context.startForegroundService(Intent(context, FreeTunnelVpnService::class.java).setAction(action))
         }
@@ -161,6 +168,9 @@ class FreeTunnelVpnService : VpnService() {
     private var loggedRecovery = false
     private var retrySeq = 0L
     private var availability: ConnectivityManager.NetworkCallback? = null
+    // Held while a session runs (connecting, connected, recovering or blocked) and Settings asks for it: see updateKeepAwake.
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     // Its time stops in deep sleep, so a sleeping phone is never woken to retry.
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var permissionEpoch = 0L
@@ -591,6 +601,7 @@ class FreeTunnelVpnService : VpnService() {
     override fun onDestroy() {
         destroyed = true
         publishState(0)
+        updateKeepAwake()
         if (owner === this) owner = null
         execute {
             close(publish = false)
@@ -611,8 +622,42 @@ class FreeTunnelVpnService : VpnService() {
         if (state == 2 && currentState != 2) sessionStartedAt = SystemClock.elapsedRealtime()
         else if (state != 2) sessionStartedAt = 0L
         currentState = state
+        updateKeepAwake()
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName))
         QuickTileService.refresh(this)
+    }
+
+    /**
+     * Settings' Keep awake (BackgroundWork.PREF_KEEP_AWAKE): while a session runs, a partial wake lock keeps the CPU from deep
+     * sleep, so that the core's keepalives, its recovery and this service's reconnects (whose delays wait on uptime, which stops
+     * in deep sleep) go on while the screen is off; before Android 14, where it still does something, a Wi-Fi lock keeps Wi-Fi out
+     * of its power save as well. Let go as soon as no session runs: the block of the VPN-only applications needs neither. Called
+     * from the worker and from the main thread (publishState), hence synchronized.
+     */
+    // No timeout, on purpose: the lock lasts as long as the session, which may be days, and this lets it go (Wakelock's path is
+    // runCatching's, which lint does not follow).
+    @android.annotation.SuppressLint("WakelockTimeout", "Wakelock")
+    @Synchronized
+    private fun updateKeepAwake() {
+        val wanted = !destroyed && owner === this && currentState != 0 && prefs.getBoolean(BackgroundWork.PREF_KEEP_AWAKE, false)
+        if (wanted == (wakeLock != null)) return
+        if (wanted) {
+            wakeLock = runCatching {
+                getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FreeTunnel:vpn")
+                    .apply { setReferenceCounted(false); acquire() }
+            }.getOrNull()
+            if (Build.VERSION.SDK_INT < 34) wifiLock = runCatching {
+                @Suppress("DEPRECATION")
+                applicationContext.getSystemService(WifiManager::class.java)
+                    ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "FreeTunnel:vpn")?.apply { setReferenceCounted(false); acquire() }
+            }.getOrNull()
+            if (wakeLock != null) logEvent("Keeping the device awake while the VPN runs")
+        } else {
+            runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+            runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+            wakeLock = null
+            wifiLock = null
+        }
     }
 
     private fun showFailure(reason: String) {

@@ -3812,7 +3812,7 @@ class TvDeviceTest {
         officialBuild()
         val a = open()
         render(a, 3)
-        val keys = listOf("settings:language", "settings:theme", "switch:auto_connect", "switch:killswitch", "routes:restore", "route:0",
+        val keys = listOf("settings:language", "settings:theme", "switch:auto_connect", "switch:killswitch", "switch:keep_awake", "routes:restore", "route:0",
             "routes:input", "switch:logging", "settings:update", "settings:site", "settings:core")
         onMain {
             val tops = keys.map { topOf(root(a).findViewWithTag<View>(it)) }
@@ -3821,7 +3821,7 @@ class TvDeviceTest {
             assertEquals("the app and the core are one line", topOf(root(a).findViewWithTag<View>("settings:site")), topOf(root(a).findViewWithTag<View>("settings:core")))
             val others = keys.filter { it != "settings:core" }.map { topOf(root(a).findViewWithTag<View>(it)) }
             assertEquals("every other control is under the one before it: $others", others.sorted().distinct(), others)
-            val labelIds = listOf(R.string.text_general, R.string.text_security, R.string.settings_excluded_routes, R.string.settings_logging,
+            val labelIds = listOf(R.string.text_general, R.string.text_security, R.string.background_section, R.string.settings_excluded_routes, R.string.settings_logging,
                 R.string.settings_maintenance)
             val labels = labelIds.map { id ->
                 descendants(pageRoot(a)).filterIsInstance<TextView>().first { it.text.toString() == context.getString(id) }
@@ -3845,8 +3845,9 @@ class TvDeviceTest {
             assertTrue("both are between the rows of General", lines.all { topOf(it) in language..connect })
             // The desktop's own texts: no About section.
             assertFalse(descendants(body).filterIsInstance<TextView>().any { it.text.toString() == "About" })
-            // The desktop's switches that this has, and no switch for checking updates on launch, which the app does by itself.
-            assertEquals(listOf("switch:auto_connect", "switch:killswitch", "switch:logging"),
+            // The desktop's switches that this has, Android's own Keep awake, and no switch for checking updates on launch, which the
+            // app does by itself.
+            assertEquals(listOf("switch:auto_connect", "switch:keep_awake", "switch:killswitch", "switch:logging"),
                 descendants(body).mapNotNull { it.tag as? String }.filter { it.startsWith("switch:") }.distinct().sorted().toList())
         }
         assertTrue("Kill switch has its subtitle", shows(a, context.getString(R.string.settings_kill_switch_hint)))
