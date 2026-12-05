@@ -18,6 +18,7 @@
     <file alias="components/HotkeyField.qml">qml/components/HotkeyField.qml</file>
     <file alias="components/ChipX.qml">qml/components/ChipX.qml</file>
     <file alias="components/SectionLabel.qml">qml/components/SectionLabel.qml</file>
+    <file alias="components/FoldLabel.qml">qml/components/FoldLabel.qml</file>
     <file alias="components/Sep.qml">qml/components/Sep.qml</file>
     <file alias="components/WindowControls.qml">qml/components/WindowControls.qml</file>
     <file alias="components/UpdateArrow.qml">qml/components/UpdateArrow.qml</file>

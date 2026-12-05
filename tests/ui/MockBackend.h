@@ -426,6 +426,14 @@ public:
         return true;
     }
     Q_INVOKABLE void removeVpnOnlyApp(int index) { m_vpnOnlyRemoved << index; }
+    // Open unless a test folds one: most tests type into, or click on, what is
+    // under the headings.
+    Q_INVOKABLE bool splitSectionOpen(const QString &section) const
+    {
+        return m_splitOpen.value(section, true);
+    }
+    Q_INVOKABLE void setSplitSectionOpen(const QString &section, bool open) { m_splitOpen[section] = open; }
+    QMap<QString, bool> m_splitOpen;
     Q_INVOKABLE void clearVpnOnlyApps() { ++m_vpnOnlyCleared; }
     QStringList m_vpnOnlyAdded;
     QList<int> m_vpnOnlyRemoved;

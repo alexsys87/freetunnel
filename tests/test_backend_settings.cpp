@@ -33,6 +33,7 @@ private slots:
     void settingTheSameValueIsSilent();
     void languageChangeAnnouncesTheNewLanguage();
     void logPathFallsBackToTheAppDataDirectory();
+    void theSplitListsAreFoldedUntilOpenedAndStaySo();
 
     void hotkeyFieldsPersistAndAnnounce();
     void hotkeyFieldsPersistAndAnnounce_data();
@@ -427,6 +428,25 @@ void TestBackendSettings::hotkeysAreUnsupportedOnAWaylandSessionEvenUnderXWaylan
 
     qputenv("XDG_SESSION_TYPE", "x11");
     QVERIFY(backend.hotkeysSupported());
+}
+
+// The Split page's lists start folded, and one that was opened is open again
+// after a restart. A name that is none of them is neither read nor written.
+void TestBackendSettings::theSplitListsAreFoldedUntilOpenedAndStaySo()
+{
+    {
+        Backend backend;
+        QVERIFY(!backend.splitSectionOpen(QStringLiteral("rules")));
+        QVERIFY(!backend.splitSectionOpen(QStringLiteral("apps")));
+        QVERIFY(!backend.splitSectionOpen(QStringLiteral("vpnonly")));
+        backend.setSplitSectionOpen(QStringLiteral("apps"), true);
+        backend.setSplitSectionOpen(QStringLiteral("../vpn/killswitch_enabled"), true);
+    }
+    Backend backend;
+    QVERIFY(backend.splitSectionOpen(QStringLiteral("apps")));
+    QVERIFY(!backend.splitSectionOpen(QStringLiteral("rules")));
+    QVERIFY(!backend.splitSectionOpen(QStringLiteral("../vpn/killswitch_enabled")));
+    QVERIFY(!QSettings().contains(QStringLiteral("ui/split_open/../vpn/killswitch_enabled")));
 }
 
 QTEST_MAIN(TestBackendSettings)

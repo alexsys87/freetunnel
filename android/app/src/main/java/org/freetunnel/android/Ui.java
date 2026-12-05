@@ -221,6 +221,32 @@ final class Ui {
         return followTint(glyph(drawable, rest), rest, hot, focused);
     }
     /**
+     * A heading that folds its list away, as the desktop's FoldLabel does: the ▾ every dropdown has, turned to point right while the
+     * list is folded, the title, and how many entries the list holds, so that a folded list still says what is in it. One focus stop,
+     * in the faint colour of a heading at rest and the text's under the pointer or with the focus; its click is the caller's. Read out
+     * as the title and the count.
+     */
+    LinearLayout foldHeader(CharSequence title, int count, boolean open, String key) {
+        LinearLayout group = new LinearLayout(context);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        group.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView arrow = followGlyph(R.drawable.ic_dropdown, t.textFaint, t.text, t.text);
+        arrow.setRotation(open ? 0 : -90);
+        group.addView(arrow, lp(-2, -2));
+        gapH(group, 6);
+        TextView name = follow(label(title, 12, t.textFaint), t.textFaint, t.text, t.text);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        group.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (count > 0) {
+            gapH(group, 6);
+            group.addView(follow(label("· " + count, 12, t.textFaint), t.textFaint, t.text, t.text), lp(-2, -2));
+        }
+        group.setPadding(0, 0, 0, dp(4));
+        group.setContentDescription(title + (count > 0 ? ", " + count : ""));
+        return focus(group, key, Look.PLAIN);
+    }
+    /**
      * A glyph that is the focus stop itself (the ←): its tint changes with its own states, never its parent's, which a header or a row
      * never has focused, pressed or hovered; duplicating those would leave a remote's focus on it unseen.
      */
