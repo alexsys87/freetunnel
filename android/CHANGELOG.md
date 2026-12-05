@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The speed graph on Home is twice as tall.**
+- **QR codes are larger**, for phones whose cameras could not read them: *Show
+  QR code* uses as much of the screen as it has, no longer at most 320, and
+  *Receive from phone* on a TV up to 360, no longer 220.
+- **The lists on the Split page fold away.** *Rules*, *Applications* and
+  *Applications — VPN only* open and close from their headings, which say how
+  many entries each holds. They start folded, and stay as you leave them.
+  *Choose…* and *Recommended for Russia* open the list they add to.
 - **Settings → Background work**, for phones that put the VPN to sleep or
   stop it while the app is not open:
   - *Keep awake while connected* keeps the phone from deep sleep while the VPN

@@ -320,6 +320,11 @@ public:
     Q_INVOKABLE bool addVpnOnlyAppFromPath(const QString &pathOrUrl);
     Q_INVOKABLE void removeVpnOnlyApp(int index);
     Q_INVOKABLE void clearVpnOnlyApps();
+
+    // Whether a list of the Split page is unfolded ("rules", "apps", "vpnonly"):
+    // folded until someone opens it, and remembered across launches.
+    Q_INVOKABLE bool splitSectionOpen(const QString &section) const;
+    Q_INVOKABLE void setSplitSectionOpen(const QString &section, bool open);
     Q_INVOKABLE void restoreDefaultExcludedRoutes();
 
     // Add the built-in "Recommended for Russia" domain set to the active profile.

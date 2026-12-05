@@ -64,7 +64,7 @@ Item {
             }
         }
     }
-    // Over the tiles, 8 above them and as wide as both, the last minute of the
+    // Over the tiles, 8 above them, as wide as both and 80 high, the last minute of the
     // session's speeds, as Android has it: what came in as a line in the ↓
     // tile's colour over a faint fill, what went out in the ↑ tile's colour, one
     // point a second, the newest at the right edge and a minute across the
@@ -75,7 +75,7 @@ Item {
         objectName: "speedGraph"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: speedRow.top; anchors.bottomMargin: 8
-        width: speedRow.width; height: 40; radius: 8; color: theme.tile
+        width: speedRow.width; height: 80; radius: 8; color: theme.tile
         Canvas {
             id: graphCanvas
             objectName: "speedGraphCanvas"

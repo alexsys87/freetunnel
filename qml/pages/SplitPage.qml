@@ -9,6 +9,18 @@ Item {
     required property var backend
     required property var theme
 
+    // The three lists fold away to save room, each under a heading that says how
+    // many it holds; whether each is open is remembered across launches.
+    property bool rulesOpen: backend.splitSectionOpen("rules")
+    property bool appsOpen: backend.splitSectionOpen("apps")
+    property bool vpnOnlyOpen: backend.splitSectionOpen("vpnonly")
+    function setOpen(section, open) {
+        if (section === "rules") rulesOpen = open
+        else if (section === "apps") appsOpen = open
+        else vpnOnlyOpen = open
+        backend.setSplitSectionOpen(section, open)
+    }
+
     // The built-in profile is stored as "Default" and shown in the UI's language.
     function profileLabel(name) { return name === "Default" ? qsTr("Default") : name }
 
@@ -316,15 +328,19 @@ Item {
                 // Every item fills, the links up to their own width: a link that does
                 // not fill keeps its full width however little room is left, and ran
                 // off the edge. Short of room, they all narrow and elide instead.
-                SectionLabel { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; theme: splitRoot.theme
-                    text: splitRoot.rulesSelective ? qsTr("Rules — via VPN") : qsTr("Rules — bypass VPN") }
+                FoldLabel { objectName: "rulesFold"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; theme: splitRoot.theme
+                    title: splitRoot.rulesSelective ? qsTr("Rules — via VPN") : qsTr("Rules — bypass VPN")
+                    count: backend.domains.length; open: splitRoot.rulesOpen
+                    onToggled: splitRoot.setOpen("rules", !open) }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
                        text: qsTr("Recommended for Russia"); font.pixelSize: 12
                        color: recMa.containsMouse ? theme.text : theme.accent; font.underline: recMa.containsMouse
                     MouseArea { id: recMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor; onClicked: backend.addRecommendedRussia() } }
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { backend.addRecommendedRussia(); splitRoot.setOpen("rules", true) } } }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
-                       text: qsTr("Clear all"); font.pixelSize: 12; visible: backend.domains.length > 0
+                       text: qsTr("Clear all"); font.pixelSize: 12; visible: splitRoot.rulesOpen && backend.domains.length > 0
                        color: clrDomMa.containsMouse ? Qt.lighter(theme.danger, 1.25) : theme.danger
                        font.underline: clrDomMa.containsMouse
                     MouseArea { id: clrDomMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
@@ -333,7 +349,7 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true; spacing: 6
-                visible: backend.domains.length > 0
+                visible: splitRoot.rulesOpen && backend.domains.length > 0
                 Layout.topMargin: visible ? 6 : 0
                 Layout.preferredHeight: visible ? implicitHeight : 0
                 Repeater {
@@ -356,6 +372,7 @@ Item {
                 }
             }
             Rectangle {
+                visible: splitRoot.rulesOpen
                 Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 8
                 Layout.topMargin: 6
                 color: theme.inputBg; border.color: domInput.activeFocus ? theme.accent : theme.inputBorder; border.width: 1
@@ -383,17 +400,20 @@ Item {
             // it". A list whose meaning is flipped from another screen is a list
             // nobody can read with confidence.
             RowLayout { Layout.fillWidth: true; spacing: 10
-                SectionLabel { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; theme: splitRoot.theme
-                    text: splitRoot.rulesSelective ? qsTr("Applications — via VPN")
-                                                          : qsTr("Applications — bypass VPN") }
+                FoldLabel { objectName: "appsFold"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; theme: splitRoot.theme
+                    title: splitRoot.rulesSelective ? qsTr("Applications — via VPN")
+                                                    : qsTr("Applications — bypass VPN")
+                    count: backend.appRules.length; open: splitRoot.appsOpen
+                    onToggled: splitRoot.setOpen("apps", !open) }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
                        text: qsTr("Choose…"); font.pixelSize: 12
                        color: pickMa.containsMouse ? theme.text : theme.accent; font.underline: pickMa.containsMouse
                     MouseArea { id: pickMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: { shell.appPickerTarget = "rules"; shell.overlay = "apps" } } }
+                        onClicked: { splitRoot.setOpen("apps", true); shell.appPickerTarget = "rules"; shell.overlay = "apps" } } }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
-                       text: qsTr("Clear all"); font.pixelSize: 12; visible: backend.appRules.length > 0
+                       text: qsTr("Clear all"); font.pixelSize: 12; visible: splitRoot.appsOpen && backend.appRules.length > 0
                        color: clrApMa.containsMouse ? Qt.lighter(theme.danger, 1.25) : theme.danger
                        font.underline: clrApMa.containsMouse
                     MouseArea { id: clrApMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
@@ -402,7 +422,7 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true; spacing: 6
-                visible: backend.appRules.length > 0
+                visible: splitRoot.appsOpen && backend.appRules.length > 0
                 Layout.topMargin: visible ? 6 : 0
                 Layout.preferredHeight: visible ? implicitHeight : 0
                 Repeater {
@@ -434,6 +454,7 @@ Item {
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 8
                 Layout.topMargin: 6
+                visible: splitRoot.appsOpen
                 // Above its neighbours so the suggestions below can be drawn over
                 // what follows on the page instead of between it.
                 z: 5
@@ -571,18 +592,20 @@ Item {
             // them. Their own picker target, so a pick lands here and not in the
             // profile's list above.
             RowLayout { Layout.fillWidth: true; spacing: 10
-                SectionLabel { objectName: "vpnOnlyTitle"
-                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; theme: splitRoot.theme
-                    text: qsTr("Applications — VPN only") }
+                FoldLabel { objectName: "vpnOnlyTitle"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; theme: splitRoot.theme
+                    title: qsTr("Applications — VPN only")
+                    count: backend.vpnOnlyApps.length; open: splitRoot.vpnOnlyOpen
+                    onToggled: splitRoot.setOpen("vpnonly", !open) }
                 Text { objectName: "vpnOnlyChoose"
                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
                        text: qsTr("Choose…"); font.pixelSize: 12
                        color: vpnOnlyPickMa.containsMouse ? theme.text : theme.accent; font.underline: vpnOnlyPickMa.containsMouse
                     MouseArea { id: vpnOnlyPickMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: { shell.appPickerTarget = "vpnonly"; shell.overlay = "apps" } } }
+                        onClicked: { splitRoot.setOpen("vpnonly", true); shell.appPickerTarget = "vpnonly"; shell.overlay = "apps" } } }
                 Text { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth); elide: Text.ElideRight
-                       text: qsTr("Clear all"); font.pixelSize: 12; visible: backend.vpnOnlyApps.length > 0
+                       text: qsTr("Clear all"); font.pixelSize: 12; visible: splitRoot.vpnOnlyOpen && backend.vpnOnlyApps.length > 0
                        color: clrVoMa.containsMouse ? Qt.lighter(theme.danger, 1.25) : theme.danger
                        font.underline: clrVoMa.containsMouse
                     MouseArea { id: clrVoMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
@@ -593,7 +616,7 @@ Item {
             Flow {
                 objectName: "vpnOnlyChips"
                 Layout.fillWidth: true; spacing: 6
-                visible: backend.vpnOnlyApps.length > 0
+                visible: splitRoot.vpnOnlyOpen && backend.vpnOnlyApps.length > 0
                 Layout.topMargin: visible ? 6 : 0
                 Layout.preferredHeight: visible ? implicitHeight : 0
                 Repeater {
@@ -619,6 +642,7 @@ Item {
                 }
             }
             Rectangle {
+                visible: splitRoot.vpnOnlyOpen
                 Layout.fillWidth: true; Layout.preferredHeight: 36; radius: 8
                 Layout.topMargin: 6
                 color: voDrop.containsDrag ? theme.surface : theme.inputBg
@@ -644,6 +668,7 @@ Item {
             }
             Text {
                 objectName: "vpnOnlyHint"
+                visible: splitRoot.vpnOnlyOpen
                 Layout.fillWidth: true; Layout.topMargin: 6
                 wrapMode: Text.WordWrap
                 text: qsTr("While the VPN is on, everything these open goes through it, whatever the mode, the routing, the rules and the profile. While the VPN is off, this computer does not stop them.")

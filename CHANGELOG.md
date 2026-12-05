@@ -5,6 +5,20 @@ built from the section below it, so this file is the description of the release 
 write it before tagging. For the full commit history of a release, follow the
 compare link at the bottom of its release notes.
 
+## Unreleased
+
+### Changed
+
+- **The speed graph on Home is twice as tall**, 80 instead of 40.
+- **QR codes are larger**, for phones whose cameras could not read them. *Show
+  QR code* draws each module up to 12 pixels, no longer 8, and a window that is
+  not maximized grows while the code is up, as far as the screen allows, and
+  goes back to its size when the card is closed.
+- **The lists on the Split tunnelling page fold away.** *Rules*, *Applications*
+  and *Applications — VPN only* open and close from their headings, which say
+  how many entries each holds. They start folded, and stay as you leave them.
+  *Choose…* and *Recommended for Russia* open the list they add to.
+
 ## 1.7.1
 
 ### Fixed

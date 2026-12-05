@@ -63,6 +63,7 @@ private slots:
     void theVpnOnlyListOpensThePickerForItself();
     void thePickerAddsToTheListThatOpenedIt();
     void theSpeedGraphSitsOverTheTiles();
+    void theSplitListsFoldAway();
     void everyFileDialogActuallyOpens();
     void everyFileDialogActuallyOpens_data();
     void settingsPageLoads();
@@ -1992,7 +1993,10 @@ void TestQmlUi::theQrCardDrawsWholeModulesAndForgetsTheLink()
     QMetaObject::invokeMethod(root, "open");
     QVERIFY(item->isVisible());
     const int px = root->property("modulePx").toInt();
-    QVERIFY2(px >= 2 && px <= 8, qPrintable(QString::number(px)));
+    QVERIFY2(px >= 2 && px <= 12, qPrintable(QString::number(px)));
+    // As large as the window leaves room for: a 25-module code in a 480 by 640
+    // window has 12 px a module, the most there is.
+    QCOMPARE(px, 12);
     auto *code = root->findChild<QQuickItem *>(QStringLiteral("qrCode"));
     QVERIFY(code);
     QCOMPARE(qRound(code->width()), px * (25 + 8));
@@ -2324,7 +2328,7 @@ void TestQmlUi::aLongToastIsShownWholeAndForLonger()
 
 // On Home the toast sat across the middle of the speed tiles and cut their
 // labels in half. A short one keeps to the gap between the config selector and
-// the tiles; a longer one covers the tiles, whole, rather than the selector.
+// the graph; a longer one covers the graph or the tiles, whole, rather than the selector.
 void TestQmlUi::aToastOnHomeKeepsOffTheSelectorAndTheTiles()
 {
     QObject *root = createMainWindow(m_engine);
@@ -2351,8 +2355,16 @@ void TestQmlUi::aToastOnHomeKeepsOffTheSelectorAndTheTiles()
     QVERIFY2(!sceneRect(toast).intersects(selector) && !sceneRect(toast).intersects(tileRow),
              qPrintable(describe()));
 
+    // One that does not fit over the gap covers the graph, which only draws, or
+    // else the tiles whole: never half of a tile's label, nor the selector.
     QMetaObject::invokeMethod(root, "showToast",
                               Q_ARG(QVariant, QStringLiteral("Could not connect.\nNo answer.\nTry again.")));
+    QVERIFY2(!sceneRect(toast).intersects(selector), qPrintable(describe()));
+    QVERIFY2(!sceneRect(toast).intersects(tileRow)
+                     || (sceneRect(toast).top() <= tileRow.top() && sceneRect(toast).bottom() >= tileRow.bottom()),
+             qPrintable(describe()));
+    QMetaObject::invokeMethod(root, "showToast",
+                              Q_ARG(QVariant, QStringLiteral("Could not connect.\nNo answer.\nTry again.\nOr later.\nOr not.")));
     QVERIFY2(!sceneRect(toast).intersects(selector), qPrintable(describe()));
     QVERIFY2(sceneRect(toast).top() <= tileRow.top() && sceneRect(toast).bottom() >= tileRow.bottom(),
              qPrintable(describe()));
@@ -5235,7 +5247,7 @@ void TestQmlUi::theSpeedGraphSitsOverTheTiles()
     const QRectF t = sceneRect(tiles);
     QCOMPARE(g.bottom() + 8, t.top());
     QCOMPARE(g.width(), t.width());
-    QCOMPARE(g.height(), 40.0);
+    QCOMPARE(g.height(), 80.0);
     QVERIFY2(sceneRect(label).bottom() < g.top(), "the selector is clear of the graph");
     QList<qreal> down, up;
     for (int i = 0; i < 60; ++i) {
@@ -5441,6 +5453,51 @@ void TestQmlUi::theEditorOffersSubscriptionActionsForALinkedConfig()
     QCOMPARE(m_backend.refreshedSubscriptions, QStringList{m_backend.configPath(0)});
     QCOMPARE(m_backend.configOpenInEditor, QString());
     QCOMPARE(m_shell.overlay(), QString());
+    delete root;
+}
+
+// The Split page's three lists fold away to save room: folded, a heading says how
+// many each holds and neither the chips nor the field under it are shown; a click
+// on the heading opens it, and the choice goes to the backend to be remembered.
+void TestQmlUi::theSplitListsFoldAway()
+{
+    m_backend.setSplitSectionOpen(QStringLiteral("rules"), false);
+    m_backend.setSplitSectionOpen(QStringLiteral("apps"), false);
+    m_backend.setSplitSectionOpen(QStringLiteral("vpnonly"), false);
+    m_backend.setDomains({QStringLiteral("example.com"), QStringLiteral("example.org")});
+    const auto restore = qScopeGuard([this] {
+        m_backend.m_splitOpen.clear();
+        m_backend.setDomains({});
+    });
+    QObject *root = loadPage("pages/SplitPage.qml");
+    QVERIFY(root);
+    QQuickWindow window;
+    auto *page = showInWindow(root, window, 400, 2400);
+    QVERIFY(page);
+    auto *rules = namedIn(page, QStringLiteral("rulesFold"));
+    auto *apps = namedIn(page, QStringLiteral("appsFold"));
+    QVERIFY(rules && apps);
+    QCOMPARE(rules->property("count").toInt(), 2);
+    QCOMPARE(apps->property("count").toInt(), 2);
+    auto *count = namedIn(rules, QStringLiteral("foldCount"));
+    QVERIFY(count && count->isVisible());
+    QCOMPARE(count->property("text").toString(), QStringLiteral("· 2"));
+    // textIn() finds what is shown, and nothing under a folded heading is.
+    QVERIFY(!textIn(page, QStringLiteral("Firefox Web Browser")));
+    QVERIFY(!textIn(page, QStringLiteral("example.com")));
+    auto *input = namedIn(page, QStringLiteral("appPathInput"));
+    QVERIFY(input && !input->isVisible());
+
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(apps));
+    QTRY_VERIFY(textIn(page, QStringLiteral("Firefox Web Browser")));
+    QVERIFY(input->isVisible());
+    QVERIFY(m_backend.splitSectionOpen(QStringLiteral("apps")));
+    QVERIFY(!m_backend.splitSectionOpen(QStringLiteral("rules")));
+    QVERIFY(!textIn(page, QStringLiteral("example.com")));
+
+    QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, centreOf(apps));
+    QTRY_VERIFY(!textIn(page, QStringLiteral("Firefox Web Browser")));
+    QVERIFY(!m_backend.splitSectionOpen(QStringLiteral("apps")));
     delete root;
 }
 

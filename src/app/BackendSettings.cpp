@@ -2,6 +2,7 @@
 #include "app/Backend.h"
 
 #include <QCoreApplication>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include "app/PlatformAutoStart.h"
@@ -96,4 +97,25 @@ void Backend::setKillSwitchPortsFromConfig(bool v) {
     m_client.setKillSwitchPortsFromConfig(v);
     reapplyIfConnected();
     emit settingsChanged();
+}
+
+// Only the three lists of the Split page: a name from QML is not a settings path.
+static bool isSplitSection(const QString &section)
+{
+    return section == QLatin1String("rules") || section == QLatin1String("apps")
+            || section == QLatin1String("vpnonly");
+}
+
+bool Backend::splitSectionOpen(const QString &section) const
+{
+    if (!isSplitSection(section))
+        return false;
+    return QSettings().value(QStringLiteral("ui/split_open/") + section, false).toBool();
+}
+
+void Backend::setSplitSectionOpen(const QString &section, bool open)
+{
+    if (!isSplitSection(section))
+        return;
+    QSettings().setValue(QStringLiteral("ui/split_open/") + section, open);
 }

@@ -1015,10 +1015,50 @@ Window {
         winQr.title = title
         winQr.size = size
         winQr.modules = modules
+        growForQr(size)
         winQr.open()
     }
+    // A phone with a poor camera does not read a long link's code at the few pixels
+    // a module the smallest window leaves it. While the code is up, a window that
+    // is not maximized grows, as far as the screen allows, to give each module 8 px,
+    // and goes back to its size when the code is closed, unless it was resized
+    // meanwhile.
+    property var qrGrownFrom: null
+    function growForQr(size) {
+        if (size <= 0 || win.visibility !== Window.Windowed || qrGrownFrom)
+            return
+        var code = 8 * (size + 2 * winQr.quiet)
+        var screenW = win.screen ? win.screen.desktopAvailableWidth : win.width
+        var screenH = win.screen ? win.screen.desktopAvailableHeight : win.height
+        var w = Math.min(Math.max(win.width, code + winQr.reservedWidth), screenW - 40)
+        var h = Math.min(Math.max(win.height, code + winQr.reservedHeight), screenH - 40)
+        if (w <= win.width && h <= win.height)
+            return
+        w = Math.max(w, win.width)
+        h = Math.max(h, win.height)
+        qrGrownFrom = { x: win.x, y: win.y, width: win.width, height: win.height, toWidth: w, toHeight: h }
+        // Grown about its centre, and kept on the screen where the platform lets
+        // a window place itself.
+        var left = win.screen ? win.screen.virtualX : 0
+        var top = win.screen ? win.screen.virtualY : 0
+        win.x = Math.max(left, Math.min(win.x - Math.round((w - win.width) / 2), left + screenW - w))
+        win.y = Math.max(top, Math.min(win.y - Math.round((h - win.height) / 2), top + screenH - h))
+        win.width = w
+        win.height = h
+    }
+    function restoreAfterQr() {
+        var g = qrGrownFrom
+        qrGrownFrom = null
+        if (!g || win.visibility !== Window.Windowed || win.width !== g.toWidth || win.height !== g.toHeight)
+            return
+        win.width = g.width
+        win.height = g.height
+        win.x = g.x
+        win.y = g.y
+    }
     QrCodeDialog { id: winQr; objectName: "windowQr"; z: 2400; theme: win.theme
-        escapeOwner: !winConfirm.visible }
+        escapeOwner: !winConfirm.visible
+        onClosed: win.restoreAfterQr() }
 
     ConfirmDialog { id: winConfirm; objectName: "windowConfirm"; z: 2500; theme: win.theme
         onConfirmed: if (win.confirmCb) win.confirmCb()

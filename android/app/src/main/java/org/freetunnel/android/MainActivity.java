@@ -1275,8 +1275,8 @@ public final class MainActivity extends Activity {
         return p;
     }
     // How far above the bottom the toast sits on Home (HomePage.qml toastMargin): in the middle of the gap between the selector and
-    // the speed tiles when it fits there; a longer one covers the tiles, whole, and not the selector, the one thing here people
-    // tap. Where Home is not laid out yet, or is not there, the usual 26.
+    // the speed graph when it fits there; one no taller than the graph covers the graph; a longer one covers the tiles, whole, and
+    // not the selector, the one thing here people tap. Where Home is not laid out yet, or is not there, the usual 26.
     private int homeToastMargin(View toast, int otherwise) {
         View selector = homeSelectorRow;
         View tiles = homeSpeedRow;
@@ -1295,6 +1295,11 @@ public final class MainActivity extends Activity {
         int gapTop = layerBottom - (selectorAt[1] + selector.getHeight());
         int room = gapTop - gapBottom;
         if (height + dp(8) <= room) return gapBottom + (room - height) / 2;
+        // One no taller than the graph and the 8 under it covers the graph, which only draws, and not the tiles' numbers.
+        int band = dp(HOME_GRAPH_HEIGHT + 8);
+        int tilesTop = gapBottom - band;
+        if (height <= band && height + dp(8) <= gapTop - tilesTop)
+            return Math.min(tilesTop + (band - height) / 2, gapTop - height - dp(4));
         return layerBottom - (tilesAt[1] + tiles.getHeight());
     }
     private void placeToast() {
@@ -1387,7 +1392,7 @@ public final class MainActivity extends Activity {
     private boolean resumed;
     private final SpeedMeter speedMeter = new SpeedMeter();
     // The graph's height over the speed tiles.
-    private static final int HOME_GRAPH_HEIGHT = 40;
+    private static final int HOME_GRAPH_HEIGHT = 80;
     // The last minute of speeds, for the graph over the tiles: kept across renders of Home, as the meter is, and cleared with it.
     private final SpeedHistory speedHistory = new SpeedHistory();
     private View homeGraph;
@@ -1956,13 +1961,15 @@ public final class MainActivity extends Activity {
         String link = deepLinkOf(config);
         if (link == null) { toast(getString(R.string.deep_link_failed)); return; }
         float density = getResources().getDisplayMetrics().density;
-        // As wide as the card leaves room for, less its padding, and as tall as the window leaves room for under the header, the
-        // title and the hint, at most 320.
-        int roomW = Math.round(Math.min(420f, host.getWidth() > 0 ? host.getWidth() / density - 32 : 360) - 36);
+        // As large as the window leaves room for: a phone with a poor camera reads a long link's small modules badly. As wide as the
+        // card, up to 640 across, less its padding, and as tall as the window leaves room for under the header, the title and the
+        // hint (160: the header 48, the title 20, the gaps 20, the hint's three lines 48, the 12 under it and some to spare).
+        int cardW = Math.round(Math.min(640f, host.getWidth() > 0 ? host.getWidth() / density - 32 : 360));
+        int roomW = cardW - 36;
         int roomH = host.getHeight() > 0 ? Math.round(host.getHeight() / density - Math.max(40f, host.getPaddingTop() / density)
-                - Math.max(12f, host.getPaddingBottom() / density)) - 200 : 320;
+                - Math.max(12f, host.getPaddingBottom() / density)) - 160 : 320;
         final LinkReceiver.Qr qr;
-        try { qr = LinkReceiver.qr(link, dp(Math.max(160, Math.min(320, Math.min(roomW, roomH)))), io.nayuki.qrcodegen.QrCode.Ecc.LOW); }
+        try { qr = LinkReceiver.qr(link, dp(Math.max(160, Math.min(roomW, roomH))), io.nayuki.qrcodegen.QrCode.Ecc.LOW); }
         catch (io.nayuki.qrcodegen.DataTooLongException e) { toast(getString(R.string.qr_too_long)); return; }
         Theme t = t();
         final Overlay[] shown = new Overlay[1];
@@ -2001,7 +2008,7 @@ public final class MainActivity extends Activity {
             secureWindowRelease();
         });
         shown[0] = overlay;
-        overlay.width(dp(420));
+        overlay.width(dp(Math.max(420, cardW)));
         overlay.defaultKey = "qr:back";
     }
     // The Configs page's menu under its +: no title. A TV has no camera for a link's QR code and a remote
@@ -2255,7 +2262,8 @@ public final class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         int room = host.getHeight() > 0 ? Math.round(host.getHeight() / density - Math.max(40f, host.getPaddingTop() / density)
                 - Math.max(12f, host.getPaddingBottom() / density)) - 190 : 220;
-        LinkReceiver.Qr qr = LinkReceiver.qr(r.url(), dp(Math.max(130, Math.min(220, room))));
+        // Up to 360, no longer 220: a phone with a poor camera reads it from across the room more surely.
+        LinkReceiver.Qr qr = LinkReceiver.qr(r.url(), dp(Math.max(130, Math.min(360, room))));
         ImageView code = new ImageView(this);
         code.setImageBitmap(Bitmap.createBitmap(qr.pixels, qr.side, qr.side, Bitmap.Config.ARGB_8888));
         code.setContentDescription(r.url());
@@ -2987,23 +2995,22 @@ public final class MainActivity extends Activity {
 
         // Rules: the domains of the profile being edited.
         List<String> domainRules = model.domains(edited);
+        boolean rulesOpen = splitOpen("rules");
         LinearLayout domainHeader = row();
-        TextView rulesTitle = ui.sectionLabel(through ? getString(R.string.text_rules_through_vpn) : getString(R.string.text_rules_bypass_vpn));
-        rulesTitle.setSingleLine(true);
-        rulesTitle.setEllipsize(TextUtils.TruncateAt.END);
-        domainHeader.addView(rulesTitle, weighted());
+        domainHeader.addView(foldHeader(through ? getString(R.string.text_rules_through_vpn) : getString(R.string.text_rules_bypass_vpn),
+                domainRules.size(), "rules", "rules:fold"), weighted());
         TextView recommended = ui.link(getString(R.string.split_recommended), 12, Ui.LinkKind.ACCENT, "domains:russia");
-        recommended.setOnClickListener(v -> addRecommendedRussia());
+        recommended.setOnClickListener(v -> { setSplitOpen("rules", true); addRecommendedRussia(); });
         // The links add none to the row's height, and the last ends at the page's margin.
-        domainHeader.addView(recommended, ui.linkLp(domainRules.isEmpty()));
-        if (!domainRules.isEmpty()) {
+        domainHeader.addView(recommended, ui.linkLp(domainRules.isEmpty() || !rulesOpen));
+        if (rulesOpen && !domainRules.isEmpty()) {
             TextView clearDomains = ui.link(getString(R.string.split_clear_all), 12, Ui.LinkKind.DANGER, "domains:clear");
             clearDomains.setOnClickListener(v -> showConfirm(getString(R.string.split_clear_domains_question), getString(R.string.text_clear),
                     () -> editRules(m -> m.clearDomains(m.edited()))));
             domainHeader.addView(clearDomains, ui.linkLp(true));
         }
         body.addView(domainHeader, lp(-1, -2));
-        if (!domainRules.isEmpty()) {
+        if (rulesOpen && !domainRules.isEmpty()) {
             gap(body, 6);
             FlowLayout domains = new FlowLayout(this, dp(6));
             for (int i = 0; i < domainRules.size(); i++) {
@@ -3019,37 +3026,38 @@ public final class MainActivity extends Activity {
             }
             body.addView(domains, lp(-1, -2));
         }
-        EditText domainInput = ui.pageInput(getString(R.string.split_domains_hint), "domains:input");
-        domainInput.setOnEditorActionListener((field, action, event) -> {
-            if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
-            if (enterDomains(domainInput.getText().toString())) domainInput.setText("");
-            return true;
-        });
-        LinearLayout.LayoutParams domainInputLp = lp(-1, 36);
-        domainInputLp.topMargin = dp(6);
-        body.addView(domainInput, domainInputLp);
+        if (rulesOpen) {
+            EditText domainInput = ui.pageInput(getString(R.string.split_domains_hint), "domains:input");
+            domainInput.setOnEditorActionListener((field, action, event) -> {
+                if (event != null && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                if (enterDomains(domainInput.getText().toString())) domainInput.setText("");
+                return true;
+            });
+            LinearLayout.LayoutParams domainInputLp = lp(-1, 36);
+            domainInputLp.topMargin = dp(6);
+            body.addView(domainInput, domainInputLp);
+        }
         gap(body, 14);
 
         // Applications: those of the profile being edited, by the name the picker showed, and a field to type one's name in: what
         // matches is listed above it, as the desktop's does (the desktop's can also take a path or a dropped file, which Android has
         // none of).
         List<String> appRules = model.apps(edited);
+        boolean appsOpen = splitOpen("apps");
         LinearLayout appHeader = row();
-        TextView appsTitle = ui.sectionLabel(through ? getString(R.string.text_applications_through_vpn) : getString(R.string.text_applications_bypass_vpn));
-        appsTitle.setSingleLine(true);
-        appsTitle.setEllipsize(TextUtils.TruncateAt.END);
-        appHeader.addView(appsTitle, weighted());
+        appHeader.addView(foldHeader(through ? getString(R.string.text_applications_through_vpn)
+                : getString(R.string.text_applications_bypass_vpn), appRules.size(), "apps", "apps:fold"), weighted());
         TextView chooseLink = ui.link(getString(R.string.text_choose), 12, Ui.LinkKind.ACCENT, "apps:choose");
-        chooseLink.setOnClickListener(v -> appPicker());
-        appHeader.addView(chooseLink, ui.linkLp(appRules.isEmpty()));
-        if (!appRules.isEmpty()) {
+        chooseLink.setOnClickListener(v -> { setSplitOpen("apps", true); appPicker(); });
+        appHeader.addView(chooseLink, ui.linkLp(appRules.isEmpty() || !appsOpen));
+        if (appsOpen && !appRules.isEmpty()) {
             TextView clearApps = ui.link(getString(R.string.split_clear_all), 12, Ui.LinkKind.DANGER, "apps:clear");
             clearApps.setOnClickListener(v -> showConfirm(getString(R.string.split_clear_apps_question), getString(R.string.text_clear),
                     () -> editRules(m -> m.clearApps(m.edited()))));
             appHeader.addView(clearApps, ui.linkLp(true));
         }
         body.addView(appHeader, lp(-1, -2));
-        if (!appRules.isEmpty()) {
+        if (appsOpen && !appRules.isEmpty()) {
             gap(body, 6);
             FlowLayout apps = new FlowLayout(this, dp(6));
             PackageManager pm = getPackageManager();
@@ -3065,12 +3073,14 @@ public final class MainActivity extends Activity {
             }
             body.addView(apps, lp(-1, -2));
         }
-        EditText appInput = ui.pageInput(getString(R.string.split_apps_hint), "apps:input");
-        appInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        LinearLayout.LayoutParams appInputLp = lp(-1, 36);
-        appInputLp.topMargin = dp(6);
-        body.addView(appInput, appInputLp);
-        appSuggestions.attach(appInput);
+        if (appsOpen) {
+            EditText appInput = ui.pageInput(getString(R.string.split_apps_hint), "apps:input");
+            appInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            LinearLayout.LayoutParams appInputLp = lp(-1, 36);
+            appInputLp.topMargin = dp(6);
+            body.addView(appInput, appInputLp);
+            appSuggestions.attach(appInput);
+        }
         gap(body, 14);
         vpnOnlyApps(body);
     }
@@ -3081,27 +3091,27 @@ public final class MainActivity extends Activity {
     // vpnonly:N.
     private void vpnOnlyApps(LinearLayout body) {
         List<String> chosen = VpnOnlyApps.load(prefs);
+        boolean open = splitOpen("vpnonly");
         LinearLayout header = row();
-        TextView title = ui.sectionLabel(getString(R.string.vpn_only_title));
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        header.addView(title, weighted());
+        header.addView(foldHeader(getString(R.string.vpn_only_title), chosen.size(), "vpnonly", "vpnonly:fold"), weighted());
         TextView choose = ui.link(getString(R.string.text_choose), 12, Ui.LinkKind.ACCENT, "vpnonly:choose");
         choose.setOnClickListener(v -> {
+            setSplitOpen("vpnonly", true);
             if (overlay("picker") == null) new AppPicker(pkg -> {
                 List<String> next = new ArrayList<>(VpnOnlyApps.load(prefs));
                 if (!next.contains(pkg)) next.add(pkg);
                 return editVpnOnly(next);
             }).open();
         });
-        header.addView(choose, ui.linkLp(chosen.isEmpty()));
-        if (!chosen.isEmpty()) {
+        header.addView(choose, ui.linkLp(chosen.isEmpty() || !open));
+        if (open && !chosen.isEmpty()) {
             TextView clear = ui.link(getString(R.string.split_clear_all), 12, Ui.LinkKind.DANGER, "vpnonly:clear");
             clear.setOnClickListener(v -> showConfirm(getString(R.string.vpn_only_clear_question), getString(R.string.text_clear),
                     () -> editVpnOnly(new ArrayList<>())));
             header.addView(clear, ui.linkLp(true));
         }
         body.addView(header, lp(-1, -2));
+        if (!open) return;
         if (!chosen.isEmpty()) {
             gap(body, 6);
             FlowLayout chips = new FlowLayout(this, dp(6));
@@ -3126,6 +3136,22 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams hintLp = lp(-1, -2);
         hintLp.topMargin = dp(6);
         body.addView(hint, hintLp);
+    }
+
+    // The Split page's three lists fold away to save room, as the desktop's do: "rules", "apps" and "vpnonly", folded until opened, and
+    // remembered (split_open_<name>). A heading's key is <name>:fold, written out where it is made; a click on it opens or folds the list and draws the page again,
+    // and Choose… or Recommended for Russia opens the list they add to.
+    static final String SPLIT_OPEN_PREFIX = "split_open_";
+    private boolean splitOpen(String section) { return prefs.getBoolean(SPLIT_OPEN_PREFIX + section, false); }
+    private void setSplitOpen(String section, boolean open) {
+        if (splitOpen(section) == open) return;
+        prefs.edit().putBoolean(SPLIT_OPEN_PREFIX + section, open).apply();
+        render();
+    }
+    private LinearLayout foldHeader(String title, int count, String section, String key) {
+        LinearLayout header = ui.foldHeader(title, count, splitOpen(section), key);
+        header.setOnClickListener(v -> setSplitOpen(section, !splitOpen(section)));
+        return header;
     }
 
     // The list as it is to be: saved, the session built again with it or, with the VPN off, the block held as it now is, and the

@@ -92,6 +92,8 @@ class TvDeviceTest {
     @Before fun setup() {
         oldPreferences = prefs.all
         prefs.edit().clear().putBoolean("logging", false).putStringSet("domains", setOf("example.com", "example.org")).commit()
+        // The Split page's lists open, as the tests that use their fields and chips expect; theSplitPagesListsFold folds them.
+        prefs.edit().putBoolean("split_open_rules", true).putBoolean("split_open_apps", true).putBoolean("split_open_vpnonly", true).commit()
         // Another installed app this one can see, for an app row on the routing page.
         val pm = context.packageManager
         val other = listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_LEANBACK_LAUNCHER)
@@ -465,6 +467,25 @@ class TvDeviceTest {
         eventually("Left three times is back on the row") { focusedKey(a) == "config:0:select" }
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
         eventually("Down from a row to the next row") { focusedKey(a) == "config:1:select" }
+    }
+
+    // The Split page's three lists fold away to save room: folded, a heading says how many a list holds and neither its chips nor its
+    // field are on the page; the heading opens it, and the choice is remembered.
+    @Test fun theSplitPagesListsFold() {
+        prefs.edit().putBoolean("split_open_rules", false).putBoolean("split_open_apps", false).putBoolean("split_open_vpnonly", false).commit()
+        val a = open()
+        render(a, 2)
+        assertTrue("The headings are there", visible(a, "rules:fold") && visible(a, "apps:fold") && visible(a, "vpnonly:fold"))
+        assertFalse("but not the rules' chips or field", pageKeys(a).contains("domain:0") || pageKeys(a).contains("domains:input"))
+        assertFalse("nor the applications' field", pageKeys(a).contains("apps:input"))
+        assertTrue("The folded heading says how many rules there are", shows(a, "· 2"))
+        click(a, "rules:fold")
+        eventually("The heading opens the rules") { pageKeys(a).contains("domains:input") && pageKeys(a).contains("domain:0") }
+        assertTrue("and it is remembered", prefs.getBoolean("split_open_rules", false))
+        assertFalse("The other lists stay folded", pageKeys(a).contains("apps:input"))
+        click(a, "rules:fold")
+        eventually("and folds them again") { !pageKeys(a).contains("domains:input") }
+        assertFalse(prefs.getBoolean("split_open_rules", true))
     }
 
     // The Split page ends with the applications that go only through the VPN: the app's own list, with Choose…, a chip for each that
@@ -873,6 +894,7 @@ class TvDeviceTest {
             val tiles = foot.getChildAt(foot.childCount - 1)
             assertEquals("As wide as the two tiles", tiles.width.toFloat(), graph.width.toFloat(), dp(a, 1f))
             assertEquals("8 above them", dp(a, 8f), (topOf(tiles) - (topOf(graph) + graph.height)).toFloat(), dp(a, 1f))
+            assertEquals("80 high", dp(a, 80f), graph.height.toFloat(), dp(a, 1f))
             assertFalse("No control", graph.isFocusable || graph.isClickable)
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, graph.importantForAccessibility)
         }
@@ -3122,6 +3144,11 @@ class TvDeviceTest {
         assertFalse("and it is Bypass VPN", prefs.getBoolean("through", false))
         assertEquals(rules, profiles().domains("Default"))
         render(a, 2)
+        // A new installation has the lists folded: the heading says how many rules there are, and opens them.
+        assertFalse("The rules start folded", pageKeys(a).contains("domain:0"))
+        assertTrue("and the heading says how many", shows(a, "· ${rules.size}"))
+        click(a, "rules:fold")
+        eventually("The heading opens them") { pageKeys(a).contains("domain:0") }
         assertEquals(rules[0], chipLabel(a, "domain:0"))
         assertEquals(rules.last(), chipLabel(a, "domain:${rules.size - 1}"))
         assertFalse(pageKeys(a).contains("domain:${rules.size}"))

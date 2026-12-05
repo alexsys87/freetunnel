@@ -31,6 +31,7 @@ Item {
         qrCanvas.requestPaint()
     }
     function close() { visible = false }
+    signal closed()
     onVisibleChanged: {
         if (visible)
             return
@@ -38,6 +39,7 @@ Item {
         // code is off the screen.
         modules = ""
         size = 0
+        closed()
         const back = focusBefore
         focusBefore = null
         if (back && back.visible && back.enabled)
@@ -47,10 +49,17 @@ Item {
 
     // Whole pixels a module, so that every module is the same size and its edges
     // are sharp: a scanner reads a blurred or uneven grid badly. As large as the
-    // window leaves room for, up to 8 px, and never less than 2.
+    // window leaves room for, up to 12 px, and never less than 2: a phone with a
+    // poor camera reads a long link's small modules badly, so the card keeps to
+    // little more than the code (the window's 24 and the card's 28 across; the
+    // title, the hint, the button, their gaps and the margins down).
     readonly property int quiet: 4
+    readonly property int maxModulePx: 12
+    readonly property int reservedWidth: 52
+    readonly property int reservedHeight: 180
     readonly property int modulePx: size <= 0 ? 0
-            : Math.max(2, Math.min(8, Math.floor(Math.min(width - 80, height - 200) / (size + 2 * quiet))))
+            : Math.max(2, Math.min(maxModulePx, Math.floor(Math.min(width - reservedWidth, height - reservedHeight)
+                                                           / (size + 2 * quiet))))
     readonly property int codePx: modulePx * (size + 2 * quiet)
 
     Rectangle { anchors.fill: parent; color: "#000000"; opacity: 0.45
