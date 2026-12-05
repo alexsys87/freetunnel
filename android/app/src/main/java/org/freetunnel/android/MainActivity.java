@@ -2998,7 +2998,7 @@ public final class MainActivity extends Activity {
         boolean rulesOpen = splitOpen("rules");
         LinearLayout domainHeader = row();
         domainHeader.addView(foldHeader(through ? getString(R.string.text_rules_through_vpn) : getString(R.string.text_rules_bypass_vpn),
-                domainRules.size(), "rules"), weighted());
+                domainRules.size(), "rules", "rules:fold"), weighted());
         TextView recommended = ui.link(getString(R.string.split_recommended), 12, Ui.LinkKind.ACCENT, "domains:russia");
         recommended.setOnClickListener(v -> { setSplitOpen("rules", true); addRecommendedRussia(); });
         // The links add none to the row's height, and the last ends at the page's margin.
@@ -3046,7 +3046,7 @@ public final class MainActivity extends Activity {
         boolean appsOpen = splitOpen("apps");
         LinearLayout appHeader = row();
         appHeader.addView(foldHeader(through ? getString(R.string.text_applications_through_vpn)
-                : getString(R.string.text_applications_bypass_vpn), appRules.size(), "apps"), weighted());
+                : getString(R.string.text_applications_bypass_vpn), appRules.size(), "apps", "apps:fold"), weighted());
         TextView chooseLink = ui.link(getString(R.string.text_choose), 12, Ui.LinkKind.ACCENT, "apps:choose");
         chooseLink.setOnClickListener(v -> { setSplitOpen("apps", true); appPicker(); });
         appHeader.addView(chooseLink, ui.linkLp(appRules.isEmpty() || !appsOpen));
@@ -3093,7 +3093,7 @@ public final class MainActivity extends Activity {
         List<String> chosen = VpnOnlyApps.load(prefs);
         boolean open = splitOpen("vpnonly");
         LinearLayout header = row();
-        header.addView(foldHeader(getString(R.string.vpn_only_title), chosen.size(), "vpnonly"), weighted());
+        header.addView(foldHeader(getString(R.string.vpn_only_title), chosen.size(), "vpnonly", "vpnonly:fold"), weighted());
         TextView choose = ui.link(getString(R.string.text_choose), 12, Ui.LinkKind.ACCENT, "vpnonly:choose");
         choose.setOnClickListener(v -> {
             setSplitOpen("vpnonly", true);
@@ -3139,7 +3139,7 @@ public final class MainActivity extends Activity {
     }
 
     // The Split page's three lists fold away to save room, as the desktop's do: "rules", "apps" and "vpnonly", folded until opened, and
-    // remembered (split_open_<name>). A heading's key is <name>:fold; a click on it opens or folds the list and draws the page again,
+    // remembered (split_open_<name>). A heading's key is <name>:fold, written out where it is made; a click on it opens or folds the list and draws the page again,
     // and Choose… or Recommended for Russia opens the list they add to.
     static final String SPLIT_OPEN_PREFIX = "split_open_";
     private boolean splitOpen(String section) { return prefs.getBoolean(SPLIT_OPEN_PREFIX + section, false); }
@@ -3148,8 +3148,8 @@ public final class MainActivity extends Activity {
         prefs.edit().putBoolean(SPLIT_OPEN_PREFIX + section, open).apply();
         render();
     }
-    private LinearLayout foldHeader(String title, int count, String section) {
-        LinearLayout header = ui.foldHeader(title, count, splitOpen(section), section + ":fold");
+    private LinearLayout foldHeader(String title, int count, String section, String key) {
+        LinearLayout header = ui.foldHeader(title, count, splitOpen(section), key);
         header.setOnClickListener(v -> setSplitOpen(section, !splitOpen(section)));
         return header;
     }

@@ -3144,6 +3144,11 @@ class TvDeviceTest {
         assertFalse("and it is Bypass VPN", prefs.getBoolean("through", false))
         assertEquals(rules, profiles().domains("Default"))
         render(a, 2)
+        // A new installation has the lists folded: the heading says how many rules there are, and opens them.
+        assertFalse("The rules start folded", pageKeys(a).contains("domain:0"))
+        assertTrue("and the heading says how many", shows(a, "· ${rules.size}"))
+        click(a, "rules:fold")
+        eventually("The heading opens them") { pageKeys(a).contains("domain:0") }
         assertEquals(rules[0], chipLabel(a, "domain:0"))
         assertEquals(rules.last(), chipLabel(a, "domain:${rules.size - 1}"))
         assertFalse(pageKeys(a).contains("domain:${rules.size}"))
