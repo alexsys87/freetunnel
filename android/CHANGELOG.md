@@ -1,6 +1,6 @@
 # Android changes
 
-## Unreleased
+## 1.6.0
 
 - **The speed graph on Home is twice as tall.**
 - **QR codes are larger**, for phones whose cameras could not read them: *Show
@@ -22,6 +22,7 @@
     there is one (Xiaomi, Huawei, Honor, Samsung, Oppo, Realme, OnePlus, Vivo,
     Asus, Meizu), and otherwise the app's page in Android's settings. These
     battery managers stop apps whatever Android's own settings say.
+- Updates install over 1.5.0 and keep your servers.
 
 ## 1.5.0
 
