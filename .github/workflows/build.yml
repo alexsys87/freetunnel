@@ -198,7 +198,9 @@ jobs:
             artifact: freetunnel-linux-x86_64
           # Universal macOS: built on the Apple-Silicon runner; the x86_64 slice
           # is cross-compiled (Apple clang) and lipo-merged, so no Intel runner
-          # is needed. Qt comes from aqt (clang_64 is a universal build).
+          # is needed. Unless GitHub has no Apple-Silicon runner to give: then
+          # build-macos-intel builds it on Intel, cross-compiling arm64. Qt comes
+          # from aqt (clang_64 is a universal build).
           #
           # The Xcode is named, not inherited. The SDK an app is linked against
           # decides how macOS draws its window: 1.2.0 was built with this image's
@@ -206,7 +208,11 @@ jobs:
           # linked against an SDK older than 26 in a compatibility mode — old
           # traffic lights, old corners. 26.3 is the newest this image carries and
           # keeps Apple clang 17, the compiler everything here is already built with.
-          - os: macos-15
+          #
+          # Anchored: build-macos-intel runs this very leg on an Intel runner
+          # when GitHub gives this one no arm64 runner.
+          - &macos-leg
+            os: macos-15
             platform: macos
             qt_host: mac
             qt_arch: clang_64
@@ -222,7 +228,8 @@ jobs:
     # value means no container, and their steps run on the runner as before.
     container: ${{ matrix.container }}
 
-    steps:
+    # Anchored: build-macos-intel runs these very steps.
+    steps: &build-steps
       # Every step after this one runs unless changes answered false.
       - name: Android's files only, nothing to build
         if: needs.changes.outputs.desktop == 'false'
@@ -537,7 +544,10 @@ jobs:
           # The Xcode too, on macOS. ccache compiles through the /usr/bin/c++ xcrun
           # shim, whose bytes do not change when DEVELOPER_DIR does, so without it
           # a new compiler's objects would be mixed with the old one's unnoticed.
-          key: ${{ matrix.cache_os || matrix.os }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-ccache
+          # And the runner's architecture, on macOS: build-macos-intel runs the
+          # macOS leg on an Intel runner under the same matrix.os, and the shim
+          # does not change with the host either.
+          key: ${{ matrix.cache_os || matrix.os }}${{ matrix.platform == 'macos' && runner.arch == 'X64' && '-intel' || '' }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-ccache
 
       - name: Conan cache
         if: needs.changes.outputs.desktop != 'false'
@@ -548,8 +558,8 @@ jobs:
           # conan's package_id records neither: not glibc (a 22.04 cache would put
           # one image's static libraries into another image's link), and only the
           # apple-clang major, which is 17 for Xcode 16.4 and 26.3.
-          key: ${{ matrix.cache_os || matrix.os }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-conan2-${{ hashFiles('upstream/conanfile.py') }}
-          restore-keys: ${{ matrix.cache_os || matrix.os }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-conan2-
+          key: ${{ matrix.cache_os || matrix.os }}${{ matrix.platform == 'macos' && runner.arch == 'X64' && '-intel' || '' }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-conan2-${{ hashFiles('upstream/conanfile.py') }}
+          restore-keys: ${{ matrix.cache_os || matrix.os }}${{ matrix.platform == 'macos' && runner.arch == 'X64' && '-intel' || '' }}${{ matrix.xcode && format('-xcode{0}', matrix.xcode) || '' }}-${{ matrix.artifact }}-conan2-
 
       - name: Patch bootstrap for Windows (run .sh via sh)
         if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'windows'
@@ -1020,6 +1030,24 @@ jobs:
           mv "$appimage" "out/freetunnel-x86_64.AppImage"
           ls -la out
 
+      # On an Intel Mac, Homebrew lives in /usr/local, and Apple clang and ld
+      # search /usr/local/include and /usr/local/lib by default. On the
+      # Intel runner of build-macos-intel, the runner's own Homebrew nghttp2 and
+      # OpenSSL headers won over the core's (conan's nghttp2 fork, BoringSSL):
+      # "use of undeclared identifier 'nghttp2_session_get_stream'". A
+      # Homebrew library could likewise end up linked into the app. The arm64
+      # runner's Homebrew is in /opt/homebrew, which nothing searches. So on
+      # Intel both directories are moved aside before the build. Homebrew's
+      # tools reach their libraries through /usr/local/opt and the Cellar,
+      # which stay.
+      - name: Hide Homebrew's headers and libraries (macOS on Intel)
+        if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'macos' && runner.arch == 'X64'
+        run: |
+          set -eux
+          for d in /usr/local/include /usr/local/lib; do
+            if [ -e "$d" ]; then sudo mv "$d" "$d.hidden-by-ci"; fi
+          done
+
       - name: Build & package universal (macOS)
         if: needs.changes.outputs.desktop != 'false' && matrix.platform == 'macos'
         run: |
@@ -1042,7 +1070,8 @@ jobs:
             done
           }
 
-          # arm64 (native) and x86_64 (cross-compiled by Apple clang).
+          # arm64 (native) and x86_64 (cross-compiled by Apple clang); the other
+          # way round on the Intel runner of build-macos-intel.
           retry_configure "${common[@]}" -B build-arm64 -DCMAKE_OSX_ARCHITECTURES=arm64
           cmake --build build-arm64 --target FreeTunnel -j3
           retry_configure "${common[@]}" -B build-x64 -DCMAKE_OSX_ARCHITECTURES=x86_64
@@ -1306,6 +1335,10 @@ jobs:
           name: ${{ matrix.artifact }}
           path: out/*
           if-no-files-found: error
+          # The macOS leg and its Intel copy (build-macos-intel) can both pass
+          # when failed jobs are re-run after both had no runner: each builds
+          # the same universal bundle, and the later one replaces the other's.
+          overwrite: true
 
       # makensis only proves the installer compiles. Run what can be run without
       # starting FreeTunnel itself, on a runner that is thrown away afterwards:
@@ -1518,13 +1551,75 @@ jobs:
           # Not taskkill's last exit code, which the runner would otherwise report.
           exit 0
 
+  # GitHub's macOS arm64 runners (macos-15) run short at busy hours. Then the
+  # macOS leg waits about fifteen minutes and ends cancelled, never having had
+  # a runner ("The job was not acquired by Runner of type hosted"), and a tag
+  # pushed then published nothing. This job watches that leg from beside it;
+  # when it ends that way, build-macos-intel builds the same leg on an Intel
+  # runner (macos-15-intel), which cross-compiles the arm64 slice instead of the
+  # x86_64 one. A leg that ran and failed gets no second build: the same code
+  # would fail on Intel too. scripts/macos-runner-fallback.sh decides.
+  macos-runner:
+    name: macOS arm64 runner
+    needs: [changes, icons]
+    # The build job's own `if`, so it watches whenever there is a leg to watch.
+    if: ${{ !cancelled() && (needs.icons.result == 'success' || needs.icons.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    # The leg gets a runner within seconds, or GitHub gives up on it within
+    # about twenty minutes.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # To read this run's jobs.
+      actions: read
+    outputs:
+      fallback: ${{ steps.watch.outputs.fallback }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            /scripts/macos-runner-fallback.sh
+          sparse-checkout-cone-mode: false
+      - name: Wait for the macOS leg to get a runner, or to end without one
+        id: watch
+        # A watch that could not tell (the API failing, or the wait running
+        # out) asks for no Intel build, and fails nothing itself: the leg's own
+        # result then stands, as it did before there was a fallback.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/macos-runner-fallback.sh watch "Build (freetunnel-macos-universal)"
+
+  # The macOS leg of build, its matrix entry and its steps (both anchored
+  # there), on an Intel runner, when macos-runner saw it end without a runner.
+  # The name is the leg's with " on Intel" after it: that is how
+  # scripts/macos-runner-fallback.sh pairs them, here for the release and in
+  # scripts/check-release-ci.sh for the Tests run. Its artifact has the leg's
+  # name, so the release takes it as it would the leg's.
+  build-macos-intel:
+    name: Build (${{ matrix.artifact }}) on Intel
+    needs: [changes, icons, macos-runner]
+    if: ${{ !cancelled() && needs.macos-runner.outputs.fallback == 'true' }}
+    strategy:
+      matrix:
+        include:
+          - *macos-leg
+    # matrix.os stays macos-15, the leg's: the cache keys tell the two apart by
+    # runner.arch instead.
+    runs-on: macos-15-intel
+    steps: *build-steps
+
   release:
     name: Publish release
-    # core-pin refuses a tag whose core is not a stable release. The `if` below
-    # has no status function, so a failed need skips this job: nothing is
-    # checksummed, signed or published.
-    needs: [build, core-pin]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # core-pin refuses a tag whose core is not a stable release. A failed
+    # core-pin skips this job: nothing is checksummed, signed or published.
+    # So does a build that failed, unless what failed was only the macOS leg
+    # and its Intel copy passed; the first step below then checks that every
+    # other leg passed and that the macOS leg had no runner at all.
+    needs: [build, build-macos-intel, core-pin]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.core-pin.result == 'success' &&
+      (needs.build.result == 'success' || needs.build-macos-intel.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1542,9 +1637,18 @@ jobs:
           sparse-checkout: |
             CHANGELOG.md
             /scripts/check-release-ci.sh
+            /scripts/macos-runner-fallback.sh
             /scripts/verify-release-signature.sh
             /include/core/ReleaseSigning.h
           sparse-checkout-cone-mode: false
+
+      # `needs` lets a build through whose macOS leg failed, when its Intel copy
+      # passed. That is a pass only when the leg never had a runner, and every
+      # other job of this run passed.
+      - name: Require every build leg, or the macOS leg's Intel copy, to have passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/macos-runner-fallback.sh passed "$GITHUB_RUN_ID"
 
       # `needs` covers this workflow only. The unit tests, the sanitizers
       # and the static analysis are in Tests and Security, which are separate runs

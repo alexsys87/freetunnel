@@ -102,7 +102,8 @@ jobs:
 
     runs-on: ${{ matrix.os }}
 
-    steps:
+    # Anchored: unit-macos-intel runs these very steps.
+    steps: &unit-steps
       # Every step after this one runs unless changes answered false.
       - name: Android's files only, nothing to test
         if: needs.changes.outputs.desktop == 'false'
@@ -192,6 +193,51 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: bash scripts/run-ctest.sh build-tests
+
+  # GitHub's macOS arm64 runners (macos-15) run short at busy hours, and then
+  # Unit tests (macos-15) ends cancelled without ever having had a runner, which
+  # fails this run and, through scripts/check-release-ci.sh, the release of its
+  # commit. As in Build (see its macos-runner job): this job watches that leg,
+  # and when it ends that way unit-macos-intel runs the same steps on an Intel
+  # runner (macos-15-intel). A leg that ran and failed gets no second run.
+  unit-macos-runner:
+    name: macOS arm64 runner
+    needs: changes
+    # The unit job's own `if`.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # To read this run's jobs.
+      actions: read
+    outputs:
+      fallback: ${{ steps.watch.outputs.fallback }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            /scripts/macos-runner-fallback.sh
+          sparse-checkout-cone-mode: false
+      - name: Wait for the macOS leg to get a runner, or to end without one
+        id: watch
+        # A watch that could not tell asks for no Intel run, and fails nothing
+        # itself: the leg's own result then stands.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/macos-runner-fallback.sh watch "Unit tests (macos-15)"
+
+  # The macOS leg of unit, its steps anchored there, on an Intel runner. The
+  # name is the leg's with " on Intel" after it: that is how
+  # scripts/check-release-ci.sh pairs them when this run failed only because
+  # the leg had no runner.
+  unit-macos-intel:
+    name: Unit tests (macos-15) on Intel
+    needs: [changes, unit-macos-runner]
+    if: ${{ !cancelled() && needs.unit-macos-runner.outputs.fallback == 'true' }}
+    runs-on: macos-15-intel
+    steps: *unit-steps
 
   coverage:
     name: Coverage (Linux)

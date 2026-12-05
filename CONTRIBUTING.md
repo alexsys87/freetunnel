@@ -326,6 +326,20 @@ bash scripts/coverage-upstream-report.sh
   tagged commit, and is refused outright, within a minute of the push, when the
   core pin is not a stable release (`Core pin is a stable release`).
 - **The weekly run** (Mondays) means a quiet `main` still gets sampled.
+- **When GitHub has no macOS arm64 runner.** At busy hours GitHub can run out
+  of `macos-15` runners. `Build (freetunnel-macos-universal)` and
+  `Unit tests (macos-15)` then wait about fifteen minutes and end cancelled,
+  with no runner and no step run ("The job was not acquired by Runner of type
+  hosted"). A `macOS arm64 runner` job in Build and in Tests watches each of
+  them; when one ends that way, its copy runs the same steps on an Intel runner
+  (`macos-15-intel`), named like it with ` on Intel` after the name. On Intel the
+  universal build cross-compiles the arm64 slice instead of the x86_64 one. A
+  leg that ran and failed gets no Intel copy: the same code would fail there too.
+  `scripts/macos-runner-fallback.sh` decides when the copy runs, and judges the
+  run for the release. A tag still publishes when every other job passed and
+  the Intel copy passed. The arm64 check stays red, though, and it is the one
+  branch protection requires. So a pull request in that state merges once
+  **Re-run failed jobs** gets it a runner.
 
 Security's checks:
 
@@ -594,7 +608,9 @@ the desktop's `v*` release.
      `scripts/upstream_ref.txt` is a commit that TrustTunnelClient tagged
      `vX.Y.Z` (`scripts/check-core-pin-release.sh`);
    - waits until Tests and Security have passed on this very commit
-     (`scripts/check-release-ci.sh`; runs from pull requests do not count);
+     (`scripts/check-release-ci.sh`; runs from pull requests do not count; a
+     run whose macOS job had no runner counts when its Intel copy passed, see
+     [CI workflows](#ci-workflows));
    - writes `SHA256SUMS.txt` and signs it with `ED25519_SIGNING_KEY` (see
      [Signed updates (Ed25519)](#signed-updates-ed25519));
    - checks that signature against the public key the app is built with, in
